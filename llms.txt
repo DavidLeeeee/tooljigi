@@ -1,0 +1,22 @@
+# tooljigi
+
+> Zero-dependency Python library that chains small "gates" (permissions, audit, budget, approval) and enforces them on every AI agent tool call: it filters the tool list the model sees, checks each call right before it runs, and records results. One adapter each for FastMCP, LangGraph and LangChain. Python 3.11+.
+
+Use tooljigi when an agent's tools need several controls together (who may call what, approval for risky calls, argument caps, a kill switch, audit sinks). For role-based permissions alone, tool-rbac works without tooljigi.
+
+Install: `pip install tooljigi`; extras `[fastmcp]`, `[langgraph]`, `[langchain]`, `[rbac]`.
+
+Key API (module `tooljigi`):
+- `Jigi(gates, sinks=..., principal=fn, approver=fn, config=...)` or `Jigi.from_file("tooljigi.toml", gates=[...])`.
+- `with jigi.context(caller):` / `async with jigi.acontext(caller):` - set the caller; `principal(caller)` returns roles, a dict `{"id", "roles", "via", "attrs"}` or a `Principal`.
+- `jigi.filter(tools)`, `jigi.check(tool, args) -> Decision(verdict, tool, reason, gate, args)`, `jigi.execute(tool, args, call)`, `@jigi.protect` (sync/async; raises `ToolDenied`).
+- A gate is any object with `check(ctx)` returning None, `{"verdict": "allow|deny|ask|modify", "reason": str, "args": {...}}`, or an object with `verdict` or boolean `allowed`. `FunctionGate(name, fn)` wraps a function. Optional `record(ctx, outcome)`, `config_section` + `from_config(section)`.
+- Rules: deny > ask > modify > allow; no allow = deny; gate errors deny; `ask` needs an approver.
+- Adapters: `tooljigi.adapters.fastmcp.JigiMiddleware`, `tooljigi.adapters.langchain.JigiMiddleware`, `tooljigi.adapters.langgraph.tool_node_kwargs`.
+
+Config (`tooljigi.toml`): `version = 1`, `[jigi]` with `allow`, `deny`, `kill_switch_file`, `kill_switch_env`, and one section per registered gate.
+
+## Docs
+
+- [README](https://github.com/DavidLeeeee/tooljigi/blob/main/README.md)
+- [Tool Call Decision Spec](https://github.com/DavidLeeeee/tooljigi/blob/main/spec/decision-spec.md)

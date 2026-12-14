@@ -1,0 +1,12 @@
+# tooljigi configuration. Keys before the first [table] are top-level: only `version` goes there.
+version = 1
+
+[jigi]
+allow = ["search_docs", "get_*"]   # built-in allow list (works without any other gate)
+deny = ["get_secret"]              # deny always wins
+kill_switch_file = "STOP"          # create this file (next to this one) to stop every tool at once
+kill_switch_env = "TOOLJIGI_STOP"  # or set this variable: "1" = everything, "delete_*,drop_*" = some
+
+# Each registered gate reads only its own section, e.g.:
+# [budget]
+# session_max_calls = 50

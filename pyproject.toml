@@ -1,0 +1,124 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tooljigi"
+dynamic = ["version"]
+description = "Tool gatekeeper for AI agents: chain lightweight permission, audit and budget gates and enforce them in FastMCP, LangGraph and LangChain. Zero dependencies."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "David Lee" }]
+keywords = [
+    "ai-agent",
+    "agent-harness",
+    "llm",
+    "tool-calling",
+    "function-calling",
+    "mcp",
+    "guardrails",
+    "authorization",
+    "access-control",
+    "human-in-the-loop",
+    "langgraph",
+    "langchain",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Security",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
+]
+# The core has no runtime dependencies, and CI fails if one appears.
+dependencies = []
+
+[project.optional-dependencies]
+fastmcp = ["fastmcp>=4.0"]
+langgraph = ["langgraph>=1.2", "langchain-core>=1.0"]
+langchain = ["langchain>=1.0", "langgraph>=1.2", "langchain-core>=1.0"]
+rbac = ["tool-rbac>=1.0"]
+
+[project.urls]
+Homepage = "https://github.com/DavidLeeeee/tooljigi"
+Repository = "https://github.com/DavidLeeeee/tooljigi"
+Issues = "https://github.com/DavidLeeeee/tooljigi/issues"
+Changelog = "https://github.com/DavidLeeeee/tooljigi/blob/main/CHANGELOG.md"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=1.0",
+    "pytest-cov>=6",
+    "hypothesis>=6.100",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "tool-rbac>=1.0",
+]
+adapters = [
+    "fastmcp>=4.0",
+    "langgraph>=1.2",
+    "langchain>=1.0",
+    "langchain-core>=1.0",
+]
+
+[tool.uv]
+default-groups = ["dev", "adapters"]
+
+[tool.hatch.version]
+path = "src/tooljigi/_version.py"
+
+[tool.hatch.build.targets.sdist]
+include = ["src/tooljigi", "tests", "spec", "examples", "README.md", "README.ko.md", "LICENSE", "CHANGELOG.md", "SECURITY.md"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tooljigi"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers --strict-config"
+filterwarnings = ["error", "ignore::DeprecationWarning:langgraph.*", "ignore::DeprecationWarning:langchain.*"]
+
+[tool.coverage.run]
+source = ["tooljigi"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "@overload"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "PT", "C4", "PIE", "RET", "TID"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "B011", "PT011", "PT018", "RUF001", "RUF003", "TID252"]
+"examples/**" = ["S", "T201"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+packages = ["tooljigi"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["tooljigi.adapters.*"]
+disallow_subclassing_any = false
+warn_return_any = false
