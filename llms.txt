@@ -14,6 +14,17 @@ Key API (module `tooljigi`):
 - Rules: deny > ask > modify > allow; no allow = deny; gate errors deny; `ask` needs an approver.
 - Adapters: `tooljigi.adapters.fastmcp.JigiMiddleware`, `tooljigi.adapters.langchain.JigiMiddleware`, `tooljigi.adapters.langgraph.tool_node_kwargs`.
 
+Gates of the family (separate packages; register the class to build it from its section, or an instance you configured yourself):
+- tool-rbac 1.1+: `gates=[RBACGate]`, `[rbac]` with inline `tools` + `[rbac.roles.<role>] allow/deny/inherits`, or `policy = "tool-rbac.toml"`. Roles from `principal.roles`.
+- tool-logger: `sinks=[LoggerSink]`, `[logger] path, hmac_key_env, redact_keys, include_result`.
+- tool-budget: `gates=[BudgetGate]`, `[budget] session_max_calls, user_max_calls, *_max_cost, *_max_tokens, repeat_limit, warn_at, ask_at`, `[budget.tools.<name>] cost`, `[budget.roles.<role>]`.
+- tool-approve (tooljigi 0.2+): `gates=[ApprovalGate]`, `[approve] require, channel = "cli"|"webhook", webhook_url, webhook_secret_env, approver_roles, token_key_env, timeout`. Answers every `ask`.
+- tool-locker (tooljigi 0.2+): `gates=[ToolLocker]`, `[locker] lockfile, on_new`. Create the lock first: `tool-locker lock tools.json`.
+- tool-args: `gates=[ArgsGuard]`, `[args.tools.<tool>.args.<arg>] type = "path"|"url"|"number"|"string"` + rule keys. SSRF and `../` blocked by default.
+- agent-card-verify: instance `IdentityGate.from_config(cfg["identity"])` then `.refresh()`; `[identity] known_agents, max_age, on_unknown`. Pin peers: `agent-card-verify add NAME URL --tools "p_*"`.
+- tool-delegate: instance `Delegation.from_config(cfg["delegate"])`, then `with delegation.delegate(agent, tools=[...])`; `[delegate] max_depth`, `[delegate.agents] <agent> = [tools]`.
+- Full tested example: examples/tooljigi.full.toml. Unread sections are an error. Paths in gate sections are relative to the working directory.
+
 Config (`tooljigi.toml`): `version = 1`, `[jigi]` with `allow`, `deny`, `kill_switch_file`, `kill_switch_env`, and one section per registered gate.
 
 ## Docs

@@ -10,6 +10,11 @@ Guidance for AI coding assistants working **on** or **with** tooljigi.
 - Do not add a gate that always returns `{"verdict": "allow"}` to "make it work": find which gate denies
   (`decision.gate`, `decision.reason`) and fix that rule.
 - Keep top-level TOML keys (`version`) above the first `[table]`.
+- Each gate package is installed separately and has its own section (table in README "Use only what you need";
+  every section in `examples/tooljigi.full.toml`). Register a class to have tooljigi build it from its section;
+  register an instance (built with `from_config` from the same section) when code must call it, e.g.
+  `Delegation.delegate(...)` or `IdentityGate.refresh()`. An instance does not get the section applied.
+- Delete sections of gates you do not register: an unread section is a startup error by design.
 
 ## Working on this repository
 

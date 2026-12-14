@@ -28,34 +28,31 @@ Agent frameworks run any registered tool the model asks for. Telling the model "
 
 ## Use only what you need
 
-Every gate package works **on its own** - you do not need tooljigi to use tool-rbac. tooljigi is what you add when you want several gates together, one config file and one adapter per framework.
+Every gate package works **on its own** - you do not need tooljigi to use tool-rbac. tooljigi is what you add when you want several gates together, one config file and one adapter per framework. Install the gates you want next to it, register them, and give each its section in `tooljigi.toml`:
 
-| Package | What it does | Status |
-| --- | --- | --- |
-| [`tool-rbac`](https://pypi.org/project/tool-rbac/) | Role-based allow/deny per tool | 1.0 |
-| [`tool-policy-test`](https://pypi.org/project/tool-policy-test/) | Regression tests and diffs for permissions | 0.1 |
-| [`tool-logger`](https://pypi.org/project/tool-logger/) | Tamper-evident audit log: SHA-256 hash chain, HMAC signatures, verify CLI | 0.1 |
-| [`tool-budget`](https://pypi.org/project/tool-budget/) | Call, cost and token limits per session and user, loop detection | 0.1 |
-| [`tool-approve`](https://pypi.org/project/tool-approve/) | Human approval with approver roles and signed approval tokens | 0.1 |
-| [`tool-locker`](https://pypi.org/project/tool-locker/) | Lockfile for MCP tool definitions; blocks changed (poisoned) tools | 0.1 |
-| [`tool-args`](https://pypi.org/project/tool-args/) | Argument rules; SSRF and path traversal blocked by default | 0.1 |
-| [`agent-card-verify`](https://pypi.org/project/agent-card-verify/) | Pins MCP server keys and A2A Agent Cards (known_hosts style) | 0.1 |
-| [`tool-delegate`](https://pypi.org/project/tool-delegate/) | Agents hold only delegated tools; sub-agents never more than parents | 0.1 |
+| Package | Install | Register | Section | What it does |
+| --- | --- | --- | --- | --- |
+| [tool-rbac](https://pypi.org/project/tool-rbac/) 1.1+ | `pip install tool-rbac` | `gates=[RBACGate]` | `[rbac]` | Role-based allow/deny per tool |
+| [tool-logger](https://pypi.org/project/tool-logger/) | `pip install tool-logger` | `sinks=[LoggerSink]` | `[logger]` | Tamper-evident audit log (hash chain, HMAC) |
+| [tool-budget](https://pypi.org/project/tool-budget/) | `pip install tool-budget` | `gates=[BudgetGate]` | `[budget]` | Call, cost and token limits, loop detection |
+| [tool-approve](https://pypi.org/project/tool-approve/) | `pip install tool-approve` | `gates=[ApprovalGate]` | `[approve]` | Human approval, signed approval tokens |
+| [tool-locker](https://pypi.org/project/tool-locker/) | `pip install tool-locker` | `gates=[ToolLocker]` | `[locker]` | Lockfile for tool definitions (blocks poisoned tools) |
+| [tool-args](https://pypi.org/project/tool-args/) | `pip install tool-args` | `gates=[ArgsGuard]` | `[args]` | Argument rules; SSRF and `../` blocked by default |
+| [agent-card-verify](https://pypi.org/project/agent-card-verify/) | `pip install agent-card-verify` | `gates=[identity]` (instance) | `[identity]` | Pins MCP server keys and A2A Agent Cards |
+| [tool-delegate](https://pypi.org/project/tool-delegate/) | `pip install tool-delegate` | `gates=[delegation]` (instance) | `[delegate]` | Agents hold only what they were delegated |
+| [tool-policy-test](https://pypi.org/project/tool-policy-test/) | `pip install tool-policy-test` | - (CI) | - | Regression tests and diffs for permissions |
 
-[`examples/all_gates.py`](examples/all_gates.py) wires them all together. Gates do **not** import tooljigi, and tooljigi does not import them: they connect through a small public contract, the [Tool Call Decision Spec](spec/decision-spec.md).
+Every section is in one commented, tested file: [`examples/tooljigi.full.toml`](examples/tooljigi.full.toml). Each package's README has the full list of its settings. Gates do **not** import tooljigi, and tooljigi does not import them: they connect through a small public contract, the [Tool Call Decision Spec](spec/decision-spec.md).
 
 ## Quick start
 
 ```python
-from tool_rbac import ToolGuard
-from tooljigi import FunctionGate, Jigi, ToolDenied
-
-guard = ToolGuard.from_file("tool-rbac.toml", resolve_roles=lambda roles: roles)
-rbac = FunctionGate("rbac", lambda ctx: guard.check(ctx.tool, roles=list(ctx.principal.roles) if ctx.principal else []))
+from tool_rbac import RBACGate          # pip install tooljigi tool-rbac
+from tooljigi import Jigi, ToolDenied
 
 jigi = Jigi.from_file(
     "tooljigi.toml",
-    gates=[rbac],
+    gates=[RBACGate],
     principal=lambda user: {"id": user.id, "roles": user.roles},  # your app decides who the user is
 )
 
@@ -74,15 +71,45 @@ with jigi.context(current_user):    # one context per request (thread- and async
 version = 1                        # keep top-level keys above the first [table]
 
 [jigi]
-allow = ["search_docs", "get_*"]   # optional built-in allow list
-deny = ["get_secret"]
 kill_switch_file = "STOP"          # create this file to stop every tool at once
 kill_switch_env = "TOOLJIGI_STOP"  # or set this variable
 
-# [budget]                         # each registered gate reads only its own section
+[rbac]                             # read by RBACGate; same format as tool-rbac.toml
+tools = ["search_docs", "get_user", "delete_user"]
+# policy = "tool-rbac.toml"        # or reuse an existing policy file instead of tools/roles
+
+[rbac.roles.viewer]
+allow = ["search_docs", "get_*"]
+
+[rbac.roles.admin]
+allow = ["*"]
 ```
 
-A section no registered gate reads is an error, so a typo like `[rbca]` stops your app from starting.
+No tool-rbac? `[jigi]` also takes a plain `allow = [...]` / `deny = [...]` list.
+
+## Configuring the gates
+
+- **Register a class, and tooljigi builds it from its section.** `gates=[RBACGate, BudgetGate]` reads `[rbac]` and `[budget]`.
+- **Register an instance when your code talks to the gate**, and build it from the same section yourself. You need the `Delegation` object to call `delegate(...)`, and the `IdentityGate` object to call `refresh()` at startup:
+
+  ```python
+  import tomllib
+
+  with open("tooljigi.toml", "rb") as f:
+      config = tomllib.load(f)
+  delegation = Delegation.from_config(config["delegate"])
+  identity = IdentityGate.from_config(config["identity"])
+  identity.refresh()                                   # contact every pinned peer once
+
+  jigi = Jigi.from_file("tooljigi.toml", gates=[RBACGate, BudgetGate, identity, delegation], sinks=[LoggerSink])
+  ```
+
+  An instance is used as it is: tooljigi does not apply the section to it.
+- **A section that nothing reads is an error**, so a typo like `[rbca]` stops your app from starting. Delete the sections of gates you do not register.
+- **Paths:** `kill_switch_file` is relative to `tooljigi.toml`; paths in gate sections (`[logger] path`, `[locker] lockfile`, `[identity] known_agents`, `[rbac] policy`) are relative to the working directory.
+- **Before the first run:** `tool-locker lock tools.json` creates the lockfile, and `agent-card-verify add NAME URL --tools "prefix_*"` pins each peer.
+- **Approval:** `ApprovalGate` answers every `ask`, including the one tool-budget raises near a limit. Without it (and without `approver=`), `ask` is denied.
+- **Versions:** `RBACGate` needs tool-rbac 1.1+. tool-locker and tool-approve need tooljigi 0.2+.
 
 ## How decisions combine
 
@@ -98,11 +125,11 @@ def cap_limit(ctx):
 def risky(ctx):
     return {"verdict": "ask", "reason": "destructive"} if ctx.tool.startswith("delete_") else None
 
-jigi = Jigi([rbac, FunctionGate("cap", cap_limit), FunctionGate("risky", risky)],
+jigi = Jigi([RBACGate("tool-rbac.toml"), FunctionGate("cap", cap_limit), FunctionGate("risky", risky)],
             approver=lambda ctx, decision: ask_a_human(ctx))   # may be async
 ```
 
-Without an approver, `ask` is denied.
+Without an approver, `ask` is denied. [tool-approve](https://pypi.org/project/tool-approve/) is a ready-made one (terminal, webhook, signed approval tokens).
 
 ## Framework adapters
 
