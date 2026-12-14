@@ -94,7 +94,7 @@ def test_tool_node_with_active_context() -> None:
         ("search", "success", "x:5"),
         ("delete_user", "error", DEFAULT_DENY_MESSAGE),
     ]
-    assert RAN == ["get_user", "search"]
+    assert sorted(RAN) == ["get_user", "search"]  # ToolNode runs calls in parallel
 
 
 def test_tool_node_without_context_denies() -> None:
