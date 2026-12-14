@@ -10,7 +10,7 @@ Key API (module `tooljigi`):
 - `Jigi(gates, sinks=..., principal=fn, approver=fn, config=...)` or `Jigi.from_file("tooljigi.toml", gates=[...])`.
 - `with jigi.context(caller):` / `async with jigi.acontext(caller):` - set the caller; `principal(caller)` returns roles, a dict `{"id", "roles", "via", "attrs"}` or a `Principal`.
 - `jigi.filter(tools)`, `jigi.check(tool, args) -> Decision(verdict, tool, reason, gate, args)`, `jigi.execute(tool, args, call)`, `@jigi.protect` (sync/async; raises `ToolDenied`).
-- A gate is any object with `check(ctx)` returning None, `{"verdict": "allow|deny|ask|modify", "reason": str, "args": {...}}`, or an object with `verdict` or boolean `allowed`. `FunctionGate(name, fn)` wraps a function. Optional `record(ctx, outcome)`, `config_section` + `from_config(section)`.
+- A gate is any object with `check(ctx)` returning None, `{"verdict": "allow|deny|ask|modify", "reason": str, "args": {...}}`, or an object with `verdict` or boolean `allowed`. `FunctionGate(name, fn)` wraps a function. Optional `record(ctx, outcome)`, `approve(ctx, decision)` (default approver), `config_section` + `from_config(section)`. List phase: `ctx.meta["tool"]` = the tool object.
 - Rules: deny > ask > modify > allow; no allow = deny; gate errors deny; `ask` needs an approver.
 - Adapters: `tooljigi.adapters.fastmcp.JigiMiddleware`, `tooljigi.adapters.langchain.JigiMiddleware`, `tooljigi.adapters.langgraph.tool_node_kwargs`.
 

@@ -522,3 +522,65 @@ def test_gates_without_record_are_skipped() -> None:
     j = Jigi([NoRecord(), FunctionGate("r", lambda c: None, record=lambda c, o: recorded.append(o))])
     assert j.execute("t", {}, lambda a: 1) == 1
     assert len(recorded) == 1
+
+
+# ------------------------------------------------------- hooks for other gates
+
+
+def test_list_phase_meta_carries_the_tool_object() -> None:
+    seen: list[object] = []
+
+    def look(ctx: CallContext) -> Any:
+        seen.append(ctx.meta.get("tool"))
+        return {"verdict": "allow"}
+
+    tool = {"name": "get_user", "description": "d"}
+    assert Jigi([FunctionGate("look", look)]).filter([tool], name=lambda t: t["name"], principal="x") == [tool]
+    assert seen == [tool]
+
+
+class ApprovingGate:
+    name = "approving"
+
+    def __init__(self, answer: bool) -> None:
+        self.answer = answer
+        self.asked: list[str] = []
+
+    def check(self, ctx: CallContext) -> Any:
+        return {"verdict": "ask", "reason": "needs_approval"}
+
+    def approve(self, ctx: CallContext, decision: Decision) -> bool:
+        self.asked.append(ctx.tool)
+        return self.answer
+
+
+@pytest.mark.parametrize(("answer", "ok"), [(True, True), (False, False)])
+def test_gate_with_approve_is_the_default_approver(answer: bool, ok: bool) -> None:
+    g = ApprovingGate(answer)
+    j = Jigi([ALLOW, g])
+    with j.context("viewer"):
+        if ok:
+            assert j.execute("get_user", {}, lambda a: "ran") == "ran"
+        else:
+            with pytest.raises(ToolDenied):
+                j.execute("get_user", {}, lambda a: "ran")
+    assert g.asked == ["get_user"]
+
+
+def test_explicit_approver_wins_over_gate() -> None:
+    g = ApprovingGate(False)
+    j = Jigi([ALLOW, g], approver=lambda c, d: True)
+    with j.context("viewer"):
+        assert j.execute("get_user", {}, lambda a: "ran") == "ran"
+    assert g.asked == []
+
+
+def test_two_approving_gates_are_ambiguous() -> None:
+    with pytest.raises(ConfigError, match="more than one gate can approve"):
+        Jigi([ApprovingGate(True), ApprovingGate(False)])
+
+
+def test_filter_reads_names_from_dicts() -> None:
+    j = Jigi([FunctionGate("all", lambda ctx: {"verdict": "allow"} if ctx.tool != "drop" else None)])
+    tools = [{"name": "get_user"}, {"type": "function", "function": {"name": "search"}}, {"name": "drop"}, {}]
+    assert j.filter(tools, principal="x") == tools[:2]

@@ -34,9 +34,15 @@ Every gate package works **on its own** - you do not need tooljigi to use tool-r
 | --- | --- | --- |
 | [`tool-rbac`](https://pypi.org/project/tool-rbac/) | Role-based allow/deny per tool | 1.0 |
 | [`tool-policy-test`](https://pypi.org/project/tool-policy-test/) | Regression tests and diffs for permissions | 0.1 |
-| `tool-logger`, `tool-budget`, `tool-approve`, `tool-locker`, ... | Tamper-evident audit log, cost/loop limits, human approval, MCP tool pinning | planned |
+| [`tool-logger`](https://pypi.org/project/tool-logger/) | Tamper-evident audit log: SHA-256 hash chain, HMAC signatures, verify CLI | 0.1 |
+| [`tool-budget`](https://pypi.org/project/tool-budget/) | Call, cost and token limits per session and user, loop detection | 0.1 |
+| [`tool-approve`](https://pypi.org/project/tool-approve/) | Human approval with approver roles and signed approval tokens | 0.1 |
+| [`tool-locker`](https://pypi.org/project/tool-locker/) | Lockfile for MCP tool definitions; blocks changed (poisoned) tools | 0.1 |
+| [`tool-args`](https://pypi.org/project/tool-args/) | Argument rules; SSRF and path traversal blocked by default | 0.1 |
+| [`agent-card-verify`](https://pypi.org/project/agent-card-verify/) | Pins MCP server keys and A2A Agent Cards (known_hosts style) | 0.1 |
+| [`tool-delegate`](https://pypi.org/project/tool-delegate/) | Agents hold only delegated tools; sub-agents never more than parents | 0.1 |
 
-Gates do **not** import tooljigi, and tooljigi does not import them: they connect through a small public contract, the [Tool Call Decision Spec](spec/decision-spec.md).
+[`examples/all_gates.py`](examples/all_gates.py) wires them all together. Gates do **not** import tooljigi, and tooljigi does not import them: they connect through a small public contract, the [Tool Call Decision Spec](spec/decision-spec.md).
 
 ## Quick start
 
@@ -118,7 +124,7 @@ Refused calls reach the model as a plain "Permission denied" message that never 
 
 ## Writing a gate
 
-Any object with a `check(ctx)` method is a gate. It may return `None`, a mapping like `{"verdict": "deny", "reason": "..."}`, or any object with a `verdict` (or a boolean `allowed`) attribute. Optional: `name`, `record(ctx, outcome)`, and `config_section` + `from_config(section)` to read its own `tooljigi.toml` section.
+Any object with a `check(ctx)` method is a gate. It may return `None`, a mapping like `{"verdict": "deny", "reason": "..."}`, or any object with a `verdict` (or a boolean `allowed`) attribute. Optional: `name`, `record(ctx, outcome)`, `approve(ctx, decision)` (answers `ask` when you pass no `approver=`), and `config_section` + `from_config(section)` to read its own `tooljigi.toml` section. In the list phase, `ctx.meta["tool"]` is the tool object itself (description, schema).
 
 ```python
 class OfficeHours:

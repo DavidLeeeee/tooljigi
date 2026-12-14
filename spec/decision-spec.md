@@ -17,7 +17,7 @@ A combiner gives each gate one read-only call context:
 | `principal` | object or null | The caller: `id` (string or null), `roles` (list of strings), `via` (delegation chain of agent ids, outermost first), `attrs` (mapping). `null` when no caller is known. |
 | `phase` | `"list"` or `"call"` | `list`: deciding whether the model may *see* the tool. `call`: deciding whether it may *run*. |
 | `session` | string or null | Session id, if the application provides one. |
-| `meta` | mapping | Free-form data from the adapter, e.g. `{"framework": "fastmcp"}`. |
+| `meta` | mapping | Free-form data from the adapter, e.g. `{"framework": "fastmcp"}`. In the `list` phase, `meta["tool"]` is the tool object as the framework gave it (name, description, schema), for gates that judge a tool by its definition. |
 
 ## 2. Gate
 
@@ -27,6 +27,8 @@ A gate has:
 - `check(ctx)` (required): returns a decision, or *nothing* to abstain.
 - `record(ctx, outcome)` (optional): called after an allowed call ran. `outcome` has `ok` (bool),
   `duration_ms`, `error` (exception type name or null) and `result`.
+- `approve(ctx, decision)` (optional): answers an `ask` verdict with exactly `true` to approve. A
+  combiner uses it when the application gave no approver of its own; two such gates are an error.
 
 A gate must be fast and side-effect free in `check`. Anything that costs (counting usage, writing
 logs) belongs in `record`.

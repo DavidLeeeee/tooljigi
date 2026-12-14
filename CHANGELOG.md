@@ -7,6 +7,21 @@ the Tool Call Decision Spec has its own version (currently 1).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
+### Added
+
+- In the list phase gates get the tool object in `ctx.meta["tool"]`, so a gate can judge a tool by its
+  definition (used by tool-locker).
+- A gate with an `approve(ctx, decision)` method answers `ask` when no `approver=` is given, so an
+  `[approve]` section in tooljigi.toml is enough (used by tool-approve). Two such gates are a `ConfigError`.
+- `examples/all_gates.py`: every gate of the family in one chain.
+
+### Fixed
+
+- `filter` reads tool names from MCP and OpenAI-style dicts (`{"name": ...}`, `{"function": {"name": ...}}`);
+  before, such tools were hidden because their name could not be read.
+
 ## [0.1.0] - 2026-12-14
 
 ### Added
@@ -23,5 +38,6 @@ the Tool Call Decision Spec has its own version (currently 1).
 - Adapters: FastMCP middleware, LangGraph `ToolNode` interceptors, LangChain `create_agent` middleware.
 - Tool Call Decision Spec v1 (`spec/decision-spec.md`) with machine-readable conformance cases.
 
-[Unreleased]: https://github.com/DavidLeeeee/tooljigi/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/DavidLeeeee/tooljigi/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/DavidLeeeee/tooljigi/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/DavidLeeeee/tooljigi/releases/tag/v0.1.0

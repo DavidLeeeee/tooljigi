@@ -50,6 +50,9 @@ def _is_async_callable(func: object) -> bool:
 def _tool_name(tool: object) -> object:
     if isinstance(tool, str):
         return tool
+    if isinstance(tool, Mapping):  # MCP / OpenAI-style dicts
+        function = tool.get("function")
+        return function.get("name") if isinstance(function, Mapping) else tool.get("name")
     for attr in ("__tooljigi_name__", "__tool_rbac_name__", "name", "__name__"):
         value = getattr(tool, attr, None)
         if isinstance(value, str):
@@ -77,6 +80,15 @@ def _sink_callable(obj: object) -> Callable[[Event], object]:
     if callable(obj):
         return cast(Callable[[Event], object], obj)
     raise TypeError(f"{type(obj).__name__} is not a sink: it needs an emit(event) method or must be callable")
+
+
+def _approver_from_gates(refs: Iterable[GateRef]) -> Approver | None:
+    """A gate with an ``approve(ctx, decision)`` method answers ``ask`` when no approver was given."""
+    found = [(ref.name, approve) for ref in refs if callable(approve := getattr(ref.obj, "approve", None))]
+    if len(found) > 1:
+        names = ", ".join(name for name, _ in found)
+        raise ConfigError(f"more than one gate can approve ({names}): pass approver= to choose one")
+    return cast(Approver, found[0][1]) if found else None
 
 
 def _check_on_deny(value: object) -> None:
@@ -147,6 +159,8 @@ class Jigi:
             )
         if not refs:
             logger.warning("tooljigi: no gates registered; every tool call will be denied")
+        if approver is None:
+            approver = _approver_from_gates(refs)
 
         self._gates = tuple(refs)
         self._sinks = tuple(sink_fns)
@@ -291,12 +305,13 @@ class Jigi:
     ) -> list[T]:
         """Keep the tools the caller may see: everything not denied in the list phase.
 
-        A tool that needs approval (``ask``) stays visible.
+        A tool that needs approval (``ask``) stays visible. Gates find the tool
+        object itself (its description, schema, ...) in ``ctx.meta["tool"]``.
         """
         get_name = name if name is not None else _tool_name
         kept = []
         for tool in tools:
-            decision = self.check(get_name(tool), principal=principal, phase="list")
+            decision = self.check(get_name(tool), principal=principal, phase="list", meta={"tool": tool})
             if decision.verdict is not Verdict.DENY:
                 kept.append(tool)
         return kept
