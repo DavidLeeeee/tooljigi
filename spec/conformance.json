@@ -1,7 +1,7 @@
 {
   "spec": "tool-call-decision",
-  "version": 1,
-  "description": "Each case runs the listed gate results in order for one call and states the combined result. A gate entry is null (abstain), a decision object, {\"raise\": true} (check raises), {\"raw\": <value>} (check returns exactly this value) or {\"when_args\": {...}, \"then\": <entry>, \"else\": <entry>} (the gate answers 'then' when the arguments it sees equal 'when_args', otherwise 'else'). 'expect.args' is present only when the final arguments must equal it; 'expect.trail' lists the verdict of every gate answer in order, including the second pass after a modify. Revision 2 (tooljigi 0.3): ask alone is denied, and after a modify every gate runs again on the final arguments.",
+  "version": "1.0",
+  "description": "Each case runs the listed gate results in order for one call and states the combined result. A gate entry is null (abstain), a decision object, {\"raise\": true} (check raises), {\"raw\": <value>} (check returns exactly this value) or {\"when_args\": {...}, \"then\": <entry>, \"else\": <entry>} (the gate answers 'then' when the arguments it sees equal 'when_args', otherwise 'else'). 'expect.args' is present only when the final arguments must equal it; 'expect.trail' lists the verdict of every gate answer in order, including the second pass after a modify. A case with a 'principal' key (null or a principal object) runs through the combiner's own checks with that caller, and 'allow_anonymous' says whether the application allows anonymous calls; cases without it give the gates a known caller.",
   "cases": [
     {
       "name": "no gates",
@@ -276,7 +276,7 @@
       }
     },
     {
-      "name": "allowed=true is allow",
+      "name": "a bare allowed=true is invalid",
       "phase": "call",
       "args": {},
       "gates": [
@@ -287,12 +287,13 @@
         }
       ],
       "expect": {
-        "verdict": "allow",
+        "verdict": "deny",
+        "reason": "invalid_decision",
         "gate": 0
       }
     },
     {
-      "name": "allowed=false is deny",
+      "name": "a bare allowed=false is invalid",
       "phase": "call",
       "args": {},
       "gates": [
@@ -308,7 +309,7 @@
       ],
       "expect": {
         "verdict": "deny",
-        "reason": "no_rule",
+        "reason": "invalid_decision",
         "gate": 0
       }
     },
@@ -549,7 +550,72 @@
         "reason": "two",
         "gate": 0
       }
+    },
+    {
+      "name": "null principal is denied by the combiner",
+      "phase": "call",
+      "args": {},
+      "principal": null,
+      "gates": [
+        {
+          "verdict": "allow"
+        }
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "no_principal",
+        "trail": []
+      }
+    },
+    {
+      "name": "null principal with anonymous calls allowed reaches the gates",
+      "phase": "call",
+      "args": {},
+      "principal": null,
+      "allow_anonymous": true,
+      "gates": [
+        {
+          "verdict": "allow"
+        }
+      ],
+      "expect": {
+        "verdict": "allow",
+        "gate": 0
+      }
+    },
+    {
+      "name": "a known principal reaches the gates",
+      "phase": "call",
+      "args": {},
+      "principal": {
+        "roles": [
+          "viewer"
+        ]
+      },
+      "gates": [
+        {
+          "verdict": "allow"
+        }
+      ],
+      "expect": {
+        "verdict": "allow",
+        "gate": 0
+      }
+    },
+    {
+      "name": "null principal in the list phase hides the tool",
+      "phase": "list",
+      "args": null,
+      "principal": null,
+      "gates": [
+        {
+          "verdict": "allow"
+        }
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "no_principal"
+      }
     }
-  ],
-  "revision": 2
+  ]
 }

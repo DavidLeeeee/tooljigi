@@ -26,7 +26,7 @@ keywords = [
     "langchain",
 ]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
@@ -47,24 +47,24 @@ fastmcp = ["fastmcp>=4.0"]
 langgraph = ["langgraph>=1.2", "langchain-core>=1.0"]
 langchain = ["langchain>=1.0", "langgraph>=1.2", "langchain-core>=1.0"]
 # Gates of the family, one extra each (pip install "tooljigi[rbac,logger]"), plus bundles.
-rbac = ["tool-rbac>=1.1"]
-logger = ["tool-logger>=0.2"]
-budget = ["tool-budget>=0.2"]
-approve = ["tool-approve>=0.1"]
-locker = ["tool-locker>=0.1"]
-args = ["tool-args>=0.1"]
-identity = ["agent-card-verify>=0.1"]
-delegate = ["tool-delegate>=0.1"]
-secure = ["tool-rbac>=1.1", "tool-logger>=0.2", "tool-locker>=0.1", "tool-args>=0.1"]
+rbac = ["tool-rbac>=1.1.2,<2"]
+logger = ["tool-logger>=1.0.0,<2"]
+budget = ["tool-budget>=1.0.0,<2"]
+approve = ["tool-approve>=1.0.0,<2"]
+locker = ["tool-locker>=1.0.0,<2"]
+args = ["tool-args>=1.0.0,<2"]
+identity = ["agent-card-verify>=1.0.0,<2"]
+delegate = ["tool-delegate>=1.0.0,<2"]
+secure = ["tool-rbac>=1.1.2,<2", "tool-logger>=1.0.0,<2", "tool-locker>=1.0.0,<2", "tool-args>=1.0.0,<2"]
 all = [
-    "tool-rbac>=1.1",
-    "tool-logger>=0.2",
-    "tool-budget>=0.2",
-    "tool-approve>=0.1",
-    "tool-locker>=0.1",
-    "tool-args>=0.1",
-    "agent-card-verify>=0.1",
-    "tool-delegate>=0.1",
+    "tool-rbac>=1.1.2,<2",
+    "tool-logger>=1.0.0,<2",
+    "tool-budget>=1.0.0,<2",
+    "tool-approve>=1.0.0,<2",
+    "tool-locker>=1.0.0,<2",
+    "tool-args>=1.0.0,<2",
+    "agent-card-verify>=1.0.0,<2",
+    "tool-delegate>=1.0.0,<2",
 ]
 
 [project.urls]
@@ -90,14 +90,14 @@ adapters = [
 ]
 # Every gate of the family, for the integration tests in tests/family.
 family = [
-    "tool-rbac>=1.1",
-    "tool-logger>=0.2",
-    "tool-budget>=0.2",
-    "tool-approve>=0.1",
-    "tool-locker>=0.1",
-    "tool-args>=0.1",
-    "agent-card-verify>=0.1",
-    "tool-delegate>=0.1",
+    "tool-rbac>=1.1.2,<2",
+    "tool-logger>=1.0.0,<2",
+    "tool-budget>=1.0.0,<2",
+    "tool-approve>=1.0.0,<2",
+    "tool-locker>=1.0.0,<2",
+    "tool-args>=1.0.0,<2",
+    "agent-card-verify>=1.0.0,<2",
+    "tool-delegate>=1.0.0,<2",
 ]
 
 [tool.uv]
@@ -107,7 +107,7 @@ default-groups = ["dev", "adapters", "family"]
 path = "src/tooljigi/_version.py"
 
 [tool.hatch.build.targets.sdist]
-include = ["src/tooljigi", "tests", "spec", "examples", "README.md", "README.ko.md", "LICENSE", "CHANGELOG.md", "SECURITY.md"]
+include = ["src/tooljigi", "tests", "spec", "examples", "README.md", "README.ko.md", "MIGRATING.md", "LICENSE", "CHANGELOG.md", "SECURITY.md"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tooljigi"]

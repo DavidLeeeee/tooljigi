@@ -15,11 +15,13 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Literal, TypeAlias, TypeVar, cast, overload
 
+from tooljigi._family import check_family
 from tooljigi.builtins import AllowList, KillSwitch
 from tooljigi.chain import SELF, GateRef, InvalidDecision, combine, gate_ref, to_decision
+from tooljigi.chain import log_failure as _log_failure
 from tooljigi.config import Config, load_config, parse_config
 from tooljigi.errors import ConfigError, ToolDenied
-from tooljigi.model import CallContext, Decision, Event, Outcome, Phase, Principal, TrailEntry, Verdict, thaw
+from tooljigi.model import CallContext, Decision, Event, Outcome, Phase, Principal, TrailEntry, Verdict, _freeze, thaw
 from tooljigi.names import is_valid_tool_name
 
 __all__ = ["DEFAULT_DENY_MESSAGE", "Jigi", "ListEvents", "OnDeny"]
@@ -45,6 +47,8 @@ class _Scope:
     principal: Principal | None
     session: str | None = None
     failed: bool = False
+    known: bool = True
+    """``False`` for a :meth:`Jigi.session` block with no caller context around it."""
 
 
 # One module-level ContextVar for every Jigi (the Python docs advise against creating
@@ -84,7 +88,7 @@ def _same(value: object) -> object:
 
 def _principal(value: object) -> Principal | None:
     """``None`` stays "no caller" (gates deny or abstain); anything else goes through :meth:`Principal.of`."""
-    return None if value is None else Principal.of(value)
+    return Principal.of(value)
 
 
 def _tool_name(tool: object) -> object:
@@ -133,6 +137,11 @@ def _approver_from_gates(refs: Iterable[GateRef]) -> Approver | None:
     return cast(Approver, found[0][1]) if found else None
 
 
+def _check_session(session: object) -> None:
+    if session is not None and not isinstance(session, str):
+        raise TypeError(f"session must be a string or None, got {type(session).__name__}")
+
+
 def _check_on_deny(value: object) -> None:
     if value not in ("raise", "message"):
         raise ValueError(f"on_deny must be 'raise' or 'message', got {value!r}")
@@ -148,8 +157,9 @@ class Jigi:
     Three enforcement points:
 
     1. :meth:`filter` - what the model may see (gates run with ``phase="list"``),
-    2. :meth:`check` / :meth:`execute` / :meth:`protect` - right before a tool
-       runs; the security boundary,
+    2. :meth:`execute` / :meth:`aexecute` / :meth:`protect` (and the adapters) -
+       right before a tool runs; the security boundary. :meth:`check` only
+       decides (no approval, ``admit`` or ``record``): use it to plan or show,
     3. after the call - gates' ``record(ctx, outcome)`` and sinks get the result.
 
     Verdicts combine as deny > ask > modify > allow. A call needs at least one
@@ -159,9 +169,18 @@ class Jigi:
         list_events: Which list-phase decisions :meth:`filter` reports to the
             sinks: ``"denied"`` (default: the tools that were hidden), ``"all"``
             or ``"none"``.
+        allow_anonymous: By default a call with no known caller is denied before
+            any gate runs: outside :meth:`context` (``no_context``), or when the
+            principal resolver returned ``None`` (``no_principal``). Set ``True``
+            for an application without users: gates then decide with
+            ``ctx.principal = None``.
+        allow_old_gates: Gates and sinks from tooljigi family releases with known
+            bypasses (tool-rbac before 1.1.2, the others before 1.0) are refused
+            with :class:`ConfigError`. ``True`` runs them anyway.
     """
 
     __slots__ = (
+        "_allow_anonymous",
         "_approver",
         "_deny_message",
         "_gates",
@@ -184,6 +203,8 @@ class Jigi:
         on_deny: OnDeny = "raise",
         deny_message: str = DEFAULT_DENY_MESSAGE,
         list_events: ListEvents = "denied",
+        allow_anonymous: bool = False,
+        allow_old_gates: bool = False,
     ) -> None:
         if list_events not in ("denied", "all", "none"):
             raise ValueError(f"list_events must be 'denied', 'all' or 'none', got {list_events!r}")
@@ -206,7 +227,10 @@ class Jigi:
         refs.extend(gate_ref(_instantiate(gate, cfg, claimed)) for gate in gates)
         if cfg.allow or cfg.deny:
             refs.append(gate_ref(AllowList([p.raw for p in cfg.allow], [p.raw for p in cfg.deny])))
-        sink_fns = [_sink(_instantiate(sink, cfg, claimed)) for sink in sinks]
+        sink_objs = [_instantiate(sink, cfg, claimed) for sink in sinks]
+        if not allow_old_gates:
+            check_family([*(ref.obj for ref in refs), *sink_objs])
+        sink_fns = [_sink(obj) for obj in sink_objs]
 
         unclaimed = sorted(set(cfg.sections) - claimed)
         if unclaimed:
@@ -226,6 +250,7 @@ class Jigi:
         self._on_deny: OnDeny = on_deny
         self._deny_message = deny_message
         self._list_events: ListEvents = list_events
+        self._allow_anonymous = allow_anonymous is True
         self._key = next(_KEYS)
 
     @classmethod
@@ -258,6 +283,7 @@ class Jigi:
         """
         if self._resolver_is_async:
             raise TypeError("the principal resolver is async: use 'async with jigi.acontext(caller)'")
+        _check_session(session)
         token = _set_scope(self._key, self._resolve_sync(caller, session))
         try:
             yield
@@ -267,11 +293,33 @@ class Jigi:
     @asynccontextmanager
     async def acontext(self, caller: Any, *, session: str | None = None) -> AsyncIterator[None]:
         """Async :meth:`context`; supports async principal resolvers."""
+        _check_session(session)
         token = _set_scope(self._key, await self._resolve_async(caller, session))
         try:
             yield
         finally:
             _SCOPES.reset(token)
+
+    @contextmanager
+    def session(self, session: str | None) -> Iterator[None]:
+        """Set the session id for the enclosed block, keeping the active caller.
+
+        Adapters use this to add the framework's session (a LangGraph thread id, ...).
+        Outside :meth:`context` the block still has no known caller.
+        """
+        _check_session(session)
+        current = _get_scope(self._key)
+        scope = replace(current, session=session) if current is not None else _Scope(None, session, known=False)
+        token = _set_scope(self._key, scope)
+        try:
+            yield
+        finally:
+            _SCOPES.reset(token)
+
+    def current_session(self) -> str | None:
+        """The active session id, or ``None``."""
+        scope = _get_scope(self._key)
+        return None if scope is None else scope.session
 
     def current_principal(self) -> Principal | None:
         """The active caller, or ``None`` outside a context (or if resolving failed)."""
@@ -287,7 +335,7 @@ class Jigi:
                 raise TypeError("the principal resolver returned an awaitable: use acontext")
             return _Scope(_principal(value), session)
         except Exception:
-            logger.error("tooljigi: principal resolver failed; denying every call in this context", exc_info=True)
+            _log_failure("the principal resolver failed; denying every call in this context")
             return _Scope(None, session, failed=True)
 
     async def _resolve_async(self, caller: Any, session: str | None) -> _Scope:
@@ -297,7 +345,7 @@ class Jigi:
                 value = await value
             return _Scope(_principal(value), session)
         except Exception:
-            logger.error("tooljigi: principal resolver failed; denying every call in this context", exc_info=True)
+            _log_failure("the principal resolver failed; denying every call in this context")
             return _Scope(None, session, failed=True)
 
     # -------------------------------------------------------------------- check
@@ -310,7 +358,8 @@ class Jigi:
         principal: Any,
         meta: Mapping[str, Any] | None,
     ) -> tuple[CallContext, Decision]:
-        name = tool if is_valid_tool_name(tool) else _invalid_name(tool)
+        valid = is_valid_tool_name(tool)
+        name: str = cast(str, tool) if valid else _invalid_name(tool)
         scope: _Scope | None
         if principal is _UNSET:
             scope = _get_scope(self._key)
@@ -318,26 +367,33 @@ class Jigi:
             try:
                 scope = _Scope(_principal(principal))
             except Exception:
-                logger.error("tooljigi: cannot use the principal passed to check(); denying", exc_info=True)
+                _log_failure("cannot use the principal passed to check(); denying")
                 scope = _Scope(None, failed=True)
+        problem: str | None = None
+        if not valid:
+            problem = "invalid_tool"
+        elif args is not None and not isinstance(args, Mapping):
+            problem = "invalid_args"
+        elif scope is not None and scope.failed:
+            problem = "principal_error"
+        elif not self._allow_anonymous:
+            if scope is None or not scope.known:
+                problem = "no_context"
+            elif scope.principal is None:
+                problem = "no_principal"
+        frozen = None
+        if problem != "invalid_args" and valid:
+            frozen = _freeze(args) if isinstance(args, Mapping) else (_freeze({}) if phase == "call" else None)
         ctx = CallContext(
             tool=name,
-            args=None,
+            args=frozen,
             principal=scope.principal if scope else None,
             phase=phase,
             session=scope.session if scope else None,
-            meta=dict(meta) if meta else {},
+            meta=_freeze(meta),
         )
-        if not is_valid_tool_name(tool):
-            return ctx, Decision(Verdict.DENY, name, "invalid_tool", SELF)
-        if args is not None:
-            if not isinstance(args, Mapping):
-                return ctx, Decision(Verdict.DENY, name, "invalid_args", SELF)
-            ctx = ctx.with_args(args)
-        elif phase == "call":
-            ctx = ctx.with_args({})
-        if scope is not None and scope.failed:
-            return ctx, Decision(Verdict.DENY, name, "principal_error", SELF)
+        if problem is not None:
+            return ctx, Decision(Verdict.DENY, name, problem, SELF)
         return ctx, combine(self._gates, ctx)
 
     def check(
@@ -363,17 +419,24 @@ class Jigi:
         return self.check(tool, args, **kwargs).allowed
 
     def filter(
-        self, tools: Iterable[T], *, name: Callable[[T], object] | None = None, principal: Any = _UNSET
+        self,
+        tools: Iterable[T],
+        *,
+        name: Callable[[T], object] | None = None,
+        definition: Callable[[T], object] | None = None,
+        principal: Any = _UNSET,
     ) -> list[T]:
         """Keep the tools the caller may see: everything not denied in the list phase.
 
-        A tool that needs approval (``ask``) stays visible. Gates find the tool
-        object itself (its description, schema, ...) in ``ctx.meta["tool"]``.
+        A tool that needs approval (``ask``) stays visible. Gates find the tool's
+        definition (its description, schema, ...) in ``ctx.meta["tool"]``: the tool
+        itself, or ``definition(tool)`` (adapters pass the form the client receives).
         """
         get_name = name if name is not None else _tool_name
         kept = []
         for tool in tools:
-            ctx, decision = self._decide(get_name(tool), None, "list", principal, {"tool": tool})
+            meta = {"tool": definition(tool) if definition is not None else tool}
+            ctx, decision = self._decide(get_name(tool), None, "list", principal, meta)
             hidden = decision.verdict is Verdict.DENY
             if self._list_events == "all" or (self._list_events == "denied" and hidden):
                 self._emit(Event("decision", ctx, decision))
@@ -392,18 +455,40 @@ class Jigi:
     def _approval_error(self, decision: Decision, exc: BaseException) -> Decision:
         if isinstance(exc, _AsyncApprover):
             logger.error(
-                "tooljigi: %r needs approval, but the approver is async and this call is synchronous inside a "
-                "running event loop; make the tool async (or call aexecute) so tooljigi can await the approver",
+                "tooljigi: %r needs approval, but the approver is async and this call is synchronous; "
+                "make the tool async (or call aexecute) so tooljigi can await the approver",
                 decision.tool,
             )
             return Decision(Verdict.DENY, decision.tool, "approval_needs_async", SELF, trail=decision.trail)
-        logger.error("tooljigi: approver failed; denying %r", decision.tool, exc_info=exc)
+        _log_failure("the approver failed; denying %r", decision.tool)
         return Decision(Verdict.DENY, decision.tool, "approval_error", SELF, trail=decision.trail)
+
+    def _reconfirm(self, base: CallContext, asked: Decision, approved: Decision) -> Decision:
+        """Decide again after a human approved: what changed while they decided counts.
+
+        A kill switch turned on, a revoked role or a changed lockfile denies the call. The
+        approval covers the gates that asked and the arguments shown to the approver: if
+        the arguments would now differ, or a gate that did not ask before asks now, the call
+        is denied (``changed_during_approval``).
+        """
+        again = combine(self._gates, base)
+        trail = (*approved.trail, *again.trail)
+        if again.verdict is Verdict.DENY:
+            return replace(again, trail=trail)
+        before = {entry.gate for entry in asked.trail if entry.verdict == Verdict.ASK.value}
+        now = {entry.gate for entry in again.trail if entry.verdict == Verdict.ASK.value}
+        same_args = (dict(again.args) if again.args is not None else None) == (
+            dict(asked.args) if asked.args is not None else None
+        )
+        if not same_args or not now <= before:
+            return Decision(Verdict.DENY, asked.tool, "changed_during_approval", SELF, trail=trail)
+        return replace(approved, trail=trail)
 
     def _approve_sync(self, ctx: CallContext, decision: Decision) -> Decision:
         """Ask the approver. It sees the arguments the call will actually run with."""
         if decision.verdict is not Verdict.ASK:
             return decision
+        base = ctx
         if decision.args is not None:
             ctx = ctx.with_args(decision.args)
         if self._approver is None:
@@ -419,11 +504,20 @@ class Jigi:
             except Exception as exc:
                 result = self._approval_error(decision, exc)
         self._emit(Event("decision", ctx, result))
-        return result
+        return self._after_approval(base, ctx, decision, result)
+
+    def _after_approval(self, base: CallContext, ctx: CallContext, asked: Decision, result: Decision) -> Decision:
+        if not result.allowed:
+            return result
+        final = self._reconfirm(base, asked, result)
+        if not final.allowed:
+            self._emit(Event("decision", ctx, final))
+        return final
 
     async def _approve_async(self, ctx: CallContext, decision: Decision) -> Decision:
         if decision.verdict is not Verdict.ASK:
             return decision
+        base = ctx
         if decision.args is not None:
             ctx = ctx.with_args(decision.args)
         if self._approver is None:
@@ -437,7 +531,7 @@ class Jigi:
             except Exception as exc:
                 result = self._approval_error(decision, exc)
         self._emit(Event("decision", ctx, result))
-        return result
+        return self._after_approval(base, ctx, decision, result)
 
     # --------------------------------------------------------------- execution
 
@@ -447,7 +541,7 @@ class Jigi:
                 try:
                     gate.record(ctx, outcome)
                 except Exception:
-                    logger.exception("tooljigi: gate %r failed to record a result", gate.name)
+                    _log_failure("gate %r failed to record a result", gate.name)
 
     def _finish(self, ctx: CallContext, decision: Decision, outcome: Outcome) -> None:
         self._record(self._gates, ctx, outcome)
@@ -471,7 +565,7 @@ class Jigi:
                 logger.error("tooljigi: gate %r returned an invalid admit result; denying", gate.name)
                 found = Decision(Verdict.DENY, run_ctx.tool, "invalid_decision", gate.name)
             except Exception:
-                logger.exception("tooljigi: gate %r failed to admit %r; denying", gate.name, run_ctx.tool)
+                _log_failure("gate %r failed to admit %r; denying", gate.name, run_ctx.tool)
                 found = Decision(Verdict.DENY, run_ctx.tool, "gate_error", gate.name)
             if found is not None and found.verdict is Verdict.DENY:
                 self._record(admitted, run_ctx, Outcome(False, 0.0, "not_run", ran=False))
@@ -615,9 +709,12 @@ class Jigi:
     def protect(self, name: str | F | None = None, /, *, on_deny: OnDeny | None = None) -> F | Callable[[F], F]:
         """Decorator: run every gate right before the function body (sync or async).
 
-        Arguments are passed to gates by parameter name. If a gate changed them
-        (``modify``), the body gets exactly the final arguments: a value the gate
-        removed is gone (the parameter falls back to its default). On denial:
+        Arguments are passed to gates by parameter name. The body runs with a
+        fresh copy of exactly what the gates checked (containers - dict, list,
+        set, tuple - are copied, so a change another thread makes to the caller's
+        objects after the check cannot reach the body). If a gate changed the
+        arguments (``modify``), a value the gate removed is gone (the parameter
+        falls back to its default). On denial:
         raise :class:`ToolDenied` (``on_deny="raise"``) or return the deny message
         (``"message"``). Only *this* call's refusal is turned into the message; a
         ``ToolDenied`` raised inside the body propagates, because the body ran.
@@ -633,6 +730,11 @@ class Jigi:
         assert isinstance(tool_name, str)
         mode: OnDeny = on_deny if on_deny is not None else self._on_deny
         _check_on_deny(mode)
+        if inspect.isgeneratorfunction(func) or inspect.isasyncgenfunction(func):
+            raise TypeError(
+                f"protect() cannot guard the generator function {tool_name!r}: its body runs later, while it is "
+                "iterated, after the check. Return a list (or protect a function that does the work) instead"
+            )
         signature = inspect.signature(func)
 
         def refused(decision: Decision) -> Any:
@@ -646,10 +748,10 @@ class Jigi:
             async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
                 bound = signature.bind(*args, **kwargs)
                 bound.apply_defaults()
-                run_ctx, decision = await self._prepare_async(tool_name, _arguments(bound), None)
+                run_ctx, decision = await self._prepare_async(tool_name, _arguments(func, bound), None)
                 if not decision.allowed:
                     return refused(decision)
-                return await self._run_async(run_ctx, decision, lambda final: _call(func, bound, decision, final))
+                return await self._run_async(run_ctx, decision, lambda final: _call(func, bound, final))
 
             wrapper: Callable[..., Any] = async_wrapper
         else:
@@ -658,10 +760,10 @@ class Jigi:
             def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
                 bound = signature.bind(*args, **kwargs)
                 bound.apply_defaults()
-                run_ctx, decision = self._prepare_sync(tool_name, _arguments(bound), None)
+                run_ctx, decision = self._prepare_sync(tool_name, _arguments(func, bound), None)
                 if not decision.allowed:
                     return refused(decision)
-                return self._run_sync(run_ctx, decision, lambda final: _call(func, bound, decision, final))
+                return self._run_sync(run_ctx, decision, lambda final: _call(func, bound, final))
 
             wrapper = sync_wrapper
 
@@ -686,7 +788,7 @@ class Jigi:
             try:
                 sink.emit(event if sink.receives_results else private)
             except Exception:
-                logger.exception("tooljigi: a sink raised; the decision is unchanged")
+                _log_failure("a sink raised; the decision is unchanged")
 
     def __repr__(self) -> str:
         return f"Jigi(gates={list(self.gates)!r}, on_deny={self._on_deny!r})"
@@ -696,16 +798,40 @@ def _ms(start: float) -> float:
     return (time.perf_counter() - start) * 1000
 
 
-_SKIP_FIRST = ("self", "cls")
+_RECEIVERS = ("self", "cls")
 
 
-def _arguments(bound: inspect.BoundArguments) -> dict[str, Any]:
-    """Call arguments by name, as gates see them (``self``/``cls`` left out, ``**kwargs`` flattened)."""
-    params = list(bound.signature.parameters.values())
+def _receiver(func: Callable[..., Any], bound: inspect.BoundArguments) -> str | None:
+    """The name of the first parameter if this call is a method call (``self`` / ``cls``), else ``None``.
+
+    Only a real receiver is left out of the arguments gates see: the function must be
+    defined in a class, and the first value must be an instance (or subclass) of that
+    class with the function stored on it. A plain function whose first parameter is
+    merely *called* ``self`` or ``cls`` keeps it, so gates check it like any argument.
+    """
+    first = next(iter(bound.signature.parameters.values()), None)
+    if first is None or first.name not in _RECEIVERS or first.name not in bound.arguments:
+        return None
+    if first.kind not in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD):
+        return None
+    owner, _, attr = (getattr(func, "__qualname__", "") or "").rpartition(".")
+    if not owner or owner.endswith("<locals>"):
+        return None
+    value = bound.arguments[first.name]
+    klass = value if isinstance(value, type) else type(value)
+    for base in getattr(klass, "__mro__", ()):
+        if getattr(base, "__qualname__", None) == owner and attr in vars(base):
+            return first.name
+    return None
+
+
+def _arguments(func: Callable[..., Any], bound: inspect.BoundArguments) -> dict[str, Any]:
+    """Call arguments by name, as gates see them (a method's receiver left out, ``**kwargs`` flattened)."""
+    skip = _receiver(func, bound)
     out: dict[str, Any] = {}
-    for index, (key, value) in enumerate(bound.arguments.items()):
+    for key, value in bound.arguments.items():
         param = bound.signature.parameters[key]
-        if index == 0 and params and params[0].name == key and key in _SKIP_FIRST:
+        if key == skip:
             continue
         if param.kind is inspect.Parameter.VAR_KEYWORD:
             out.update(value)
@@ -714,14 +840,14 @@ def _arguments(bound: inspect.BoundArguments) -> dict[str, Any]:
     return out
 
 
-def _call(func: Callable[..., Any], bound: inspect.BoundArguments, decision: Decision, final: Mapping[str, Any]) -> Any:
-    if decision.args is None:  # nothing changed: call with the caller's own objects
-        return func(*bound.args, **bound.kwargs)
-    rebound = _rebind(bound, final)
+def _call(func: Callable[..., Any], bound: inspect.BoundArguments, final: Mapping[str, Any]) -> Any:
+    # Always the checked copy, never the caller's own containers: another thread holding the
+    # same dict or list could change it between the check and the call.
+    rebound = _rebind(bound, final, _receiver(func, bound))
     return func(*rebound.args, **rebound.kwargs)
 
 
-def _rebind(bound: inspect.BoundArguments, final: Mapping[str, Any]) -> inspect.BoundArguments:
+def _rebind(bound: inspect.BoundArguments, final: Mapping[str, Any], receiver: str | None) -> inspect.BoundArguments:
     """The call exactly as the gates left it.
 
     A parameter missing from *final* falls back to its default (a required one is
@@ -729,15 +855,14 @@ def _rebind(bound: inspect.BoundArguments, final: Mapping[str, Any]) -> inspect.
     in *final*; names the function cannot take are ignored.
     """
     params = list(bound.signature.parameters.values())
-    first = next(iter(bound.arguments), None)
     arguments: dict[str, Any] = {}
-    for index, param in enumerate(params):
+    for param in params:
         key = param.name
-        if index == 0 and key == first and key in _SKIP_FIRST:
+        if key == receiver:
             arguments[key] = bound.arguments[key]
         elif param.kind is inspect.Parameter.VAR_KEYWORD:
             known = {p.name for p in params}
-            arguments[key] = {k: v for k, v in final.items() if k not in known and k not in _SKIP_FIRST}
+            arguments[key] = {k: v for k, v in final.items() if k not in known}
         elif param.kind is inspect.Parameter.VAR_POSITIONAL:
             arguments[key] = tuple(final.get(key, ()))
         elif key in final:

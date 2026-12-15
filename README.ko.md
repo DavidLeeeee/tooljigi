@@ -18,7 +18,7 @@ pip install "tooljigi[all]"           # 패밀리 전체
 
 | 패키지 | 등록 | 섹션 | 하는 일 |
 | --- | --- | --- | --- |
-| tool-rbac 1.1+ | `gates=[RBACGate]` | `[rbac]` | 역할별 Tool 허용·거부 |
+| tool-rbac 1.1.2+ | `gates=[RBACGate]` | `[rbac]` | 역할별 Tool 허용·거부 |
 | tool-logger | `sinks=[LoggerSink]` | `[logger]` | 변조를 잡아내는 감사 로그(해시 체인, HMAC) |
 | tool-budget | `gates=[BudgetGate]` | `[budget]` | 호출 수·비용·토큰 한도, 반복 호출 감지 |
 | tool-approve | `gates=[ApprovalGate]` | `[approve]` | 사람의 승인, 서명된 승인 토큰 |
@@ -65,6 +65,8 @@ tools = ["search_docs", "get_user", "delete_user"]
 allow = ["search_docs", "get_*"]
 ```
 
+**모든 호출에는 알려진 호출자가 필요합니다.** `jigi.context(...)` 밖에서 부른 호출(`no_context`)과, resolver가 `None`을 돌려준 호출자(`no_principal`)는 게이트와 상관없이 거부됩니다. 사용자 개념이 없는 앱은 `Jigi(..., allow_anonymous=True)`로 명시합니다. 그러면 `ctx.principal = None`으로 게이트가 판단합니다.
+
 ## 게이트 설정 규칙
 
 - **클래스를 등록하면** tooljigi가 그 섹션으로 게이트를 만듭니다. `gates=[RBACGate, BudgetGate]`는 `[rbac]`와 `[budget]`을 읽습니다.
@@ -87,13 +89,14 @@ allow = ["search_docs", "get_*"]
 - **경로:** `kill_switch_file`은 `tooljigi.toml` 기준이고, 게이트 섹션의 경로(`[logger] path`, `[locker] lockfile`, `[identity] known_agents`, `[rbac] policy`)는 실행 폴더 기준입니다.
 - **처음 실행 전:** `tool-locker lock tools.json`으로 lockfile을 만들고, `agent-card-verify add 이름 URL --tools "접두어_*"`로 서버를 고정합니다.
 - **승인:** `ApprovalGate`는 tool-budget이 한도 근처에서 낸 ask까지 모든 `ask`를 처리합니다. 승인자가 없으면 `ask`는 거부됩니다. `ask`만으로는 실행 권한이 생기지 않습니다. 어떤 게이트(예: `RBACGate`)가 허용해야 합니다.
-- **버전:** `RBACGate`는 tool-rbac 1.1 이상, tool-locker와 tool-approve 연동은 tooljigi 0.2 이상이 필요합니다. tooljigi 0.3에서는 tool-budget 0.2 이상이 호출을 원자적으로 세고(동시 호출로 한도를 넘지 않음), tool-logger 0.2 이상이 판정 근거(trail)를 기록하며 `include_result = true`일 때만 도구 결과를 받습니다.
+- **버전:** tooljigi 1.0은 tool-rbac 1.1.2 이상(`RBACGate`)과 나머지 게이트 패키지의 1.0 버전과 함께 씁니다. extras(`tooljigi[all]` 등)가 맞는 버전을 설치합니다. 우회가 알려진 이전 버전의 게이트·sink를 등록하면 `Jigi(...)`가 `ConfigError`를 냅니다(`allow_old_gates=True`로 강제 실행 가능).
+- **정책 변경:** tooljigi는 `tooljigi.toml`을 한 번만 읽습니다. 바꾼 정책을 적용하려면 `Jigi`를 새로 만들거나 재시작합니다(판정 캐시는 없습니다). 킬 스위치는 호출마다 읽고, tool-locker는 감지한 변경을 `reload()` 전까지 유지합니다.
 - **킬 스위치:** `kill_switch_file`과 `kill_switch_env`는 항상 둘 다 확인합니다. 어느 한쪽이라도 멈추라고 하면 멈춥니다.
 
 ## 세 지점에서 통제
 
 1. **목록:** 모델에게는 쓸 수 있는 Tool만 보입니다.
-2. **실행 직전:** 모든 호출을 다시 검사합니다. 모델이 목록에 없는 Tool을 요청해도 실행되지 않습니다. 이것이 보안 경계입니다.
+2. **실행 직전:** 모든 호출을 다시 검사합니다(`@protect`, `execute`, 어댑터). 모델이 목록에 없는 Tool을 요청해도 실행되지 않습니다. 이것이 보안 경계입니다. `check()`·`is_allowed()`·`filter()`는 판단만 하고 승인·예산 예약(`admit`)·기록을 하지 않으므로 집행에 쓰지 마세요.
 3. **실행 후:** 게이트가 사용량 등을 기록하고, 감사 로그(sink)가 모든 판정을 받습니다.
 
 ## 판정 규칙
@@ -102,11 +105,26 @@ allow = ["search_docs", "get_*"]
 
 - **deny > ask > modify > allow**입니다. 호출에는 `allow`(또는 `modify`)가 최소 하나 있어야 합니다. **`ask`만 있으면 거부**됩니다. `ask`는 허용된 호출에 "사람 승인"이라는 조건을 붙일 뿐, 권한을 주지 않습니다.
 - **`modify`가 나오면 모든 게이트가 최종 인자로 한 번 더 검사합니다.** 앞에서 통과시킨 게이트도 실제로 실행될 인자를 다시 봅니다. 재검사에서 인자를 또 바꾸면 거부(`modify_unstable`)입니다. 승인자와 도구는 정확히 최종 인자를 받고, 게이트가 지운 인자는 사라집니다(`@protect`에서는 매개변수 기본값으로 돌아갑니다).
-- 게이트 오류, 호출자 정보 없음, 승인자 없는 ask는 모두 거부로 처리합니다.
-- 게이트는 호출 정보를 중첩된 값까지 읽기 전용으로 받습니다. 도구는 수정 가능한 자기 복사본을 받습니다.
+- 게이트 오류, 호출자 정보 없음(`allow_anonymous=True`가 아니면), 승인자 없는 ask는 모두 거부로 처리합니다.
+- **사람이 승인한 뒤 모든 게이트가 실행 직전에 한 번 더 판단합니다.** 승인을 기다리는 동안 킬 스위치가 켜지거나, 역할이 회수되거나, lockfile이 바뀌면 실행되지 않습니다. 승인은 승인자가 본 인자와 승인을 요청한 게이트에만 유효합니다. 인자가 달라지거나 다른 게이트가 새로 승인을 요구하면 거부(`changed_during_approval`)입니다.
+- 게이트는 호출 정보(`args`, `meta`)를 중첩된 값까지 읽기 전용으로 받습니다. `OrderedDict`, `defaultdict` 같은 모든 mapping과 list·set의 하위 클래스도 읽기 전용 사본이 됩니다. `args`는 읽기 전용 `dict`라서 `json.dumps`로 바로 해시할 수 있습니다. 도구는 게이트가 검사한 값의 복사본을 받습니다(`@protect` 포함). 그래서 검사 뒤에 다른 스레드가 원본을 바꿔도 도구에 닿지 않습니다. 복사본은 기본 타입(`dict`, `list`, `set`)이며, named tuple은 타입을 유지합니다.
+- **tooljigi에는 타임아웃이 없습니다.** 끝나지 않는 게이트·승인자는 그 호출을 막아 둘 뿐 실행시키지 않습니다. 네트워크를 쓰는 게이트는 자체 타임아웃을 둡니다(패밀리 게이트는 모두 있음).
+- `@protect`는 메서드의 `self`/`cls`만 게이트에서 뺍니다. 일반 함수의 첫 매개변수 이름이 `self`/`cls`여도 게이트가 검사합니다. 제너레이터 함수는 `@protect`할 수 없습니다(본문이 검사 뒤 순회할 때 실행되므로).
+- 게이트의 예외 메시지와 reason에 인자 값을 넣지 마세요. 로그와 감사 sink로 갑니다. tooljigi는 게이트 예외를 ERROR에는 타입만, 내용은 DEBUG에만 남깁니다.
 - 모든 판정에는 각 게이트의 답이 순서대로 담긴 `trail`이 붙습니다. 감사 로그에서 호출이 *왜* 실행됐는지 볼 수 있습니다.
 - 도구 **안에서** 난 오류(중첩된 보호 호출의 거부 포함)는 그 도구의 오류로 보고합니다. 도구는 이미 실행됐으므로 "이 호출은 거부됨"으로 바꾸지 않습니다.
 - sink는 `receives_results = True`일 때만 도구 결과를 받습니다(결과에 비밀 정보가 있을 수 있음). `filter()`는 숨긴 도구만 sink에 알립니다(`list_events="all"`/`"none"`으로 변경).
+- `allowed` 속성만 있는 결과(0.x에서 허용)는 1.0부터 거부됩니다. tool-rbac은 `RBACGate`를 등록하세요.
+- 어댑터(FastMCP, LangGraph/LangChain)는 실행 단계에서도 `ctx.meta["tool"]`에 실제로 실행될 도구를 넘깁니다. tool-locker가 실행 직전에 정의를 다시 비교합니다. FastMCP 어댑터는 클라이언트가 `tools/list`로 받는 MCP 형태를 넘기므로, `tools/list` 결과 그대로 lock을 만들면 됩니다. 버전을 지정한 호출(`_meta.fastmcp.version`)은 그 버전으로 검사하고 그 버전에 고정해 실행합니다.
+
+## 어댑터 사용 시 주의
+
+- **순서:** 게이트는 도구 바로 앞에 있어야 합니다. LangChain에서 `JigiMiddleware` 뒤에 Tool 호출을 감싸는 미들웨어(`ToolRetryMiddleware`, 인자 변경)가 있으면 검사 없이 재실행되거나 다른 인자로 실행됩니다. `checked_middleware([...])`가 순서가 틀리면 오류를 냅니다. FastMCP에서는 요청을 바꾸는 미들웨어 뒤에 `JigiMiddleware`를 추가합니다.
+- **호출자는 앱이 정합니다.** FastMCP 기본값은 검증된 `AccessToken`입니다(토큰이 없으면 호출자 없음 → 거부). LangGraph의 `runtime.context`는 그래프를 호출한 쪽이 채우므로, LangGraph Server에서는 API 클라이언트가 보낸 값입니다. 인증 결과로 호출자를 정하세요.
+- **세션:** tool-budget의 세션 한도와 반복 감지는 `ctx.session` 단위입니다. LangGraph·LangChain은 실행의 `thread_id`(또는 활성 `jigi.context`의 session)를 씁니다. FastMCP는 기본으로 세션을 넣지 않습니다(stateless 연결에서는 `session_id`가 요청마다 바뀜). 서버가 관리하는 id를 `session_from=`으로 넘기세요. 세션이 필요한데 없으면 tool-budget이 거부합니다(`budget_no_session`). 클라이언트가 세션 id를 고를 수 있다면 `user_max_*` 한도를 함께 두세요.
+- **게이트는 원시 인자를 봅니다:** 프레임워크가 스키마로 검증·변환(`"10"` → `10`, 기본값 채우기)하기 전의 값입니다.
+- `str(ToolDenied)`에는 게이트와 reason이 들어 있습니다. 로그에는 남기되 모델이나 최종 사용자에게 보내지 마세요(어댑터는 `deny_message`만 보냅니다).
+- 오버헤드: 게이트 1~8개에서 호출당 약 15~25 µs, `RBACGate`+`ArgsGuard`+`BudgetGate` 조합에서 약 60~90 µs입니다(`benchmarks/overhead.py`).
 - 게이트는 선택적으로 `admit(ctx)`를 가질 수 있습니다. 허용된 호출이 실행되기 직전에 한 번 불리며, 여기서 예약(예: 예산 차감)하고 필요하면 거부합니다. `check`는 아무것도 바꾸면 안 됩니다.
 
 ## 하지 않는 것
@@ -114,5 +132,9 @@ allow = ["search_docs", "get_*"]
 - 인증(사용자가 누구인지는 앱이 정합니다)
 - 샌드박스(같은 프로세스 안의 통제 계층입니다. 악성 코드 격리는 샌드박스와 함께 쓰세요)
 - 정책 언어(필요하면 OPA·Cedar를 게이트에서 호출하세요)
+
+## 0.x에서 1.0으로
+
+달라진 점은 패키지별로 [MIGRATING.md](MIGRATING.md)에 정리했습니다. 보안 수정은 최신 minor 릴리스와, 6개월 동안 그 직전 minor 릴리스에 제공됩니다([SECURITY.md](SECURITY.md)).
 
 자세한 내용은 [영문 README](README.md)를 참고하세요.

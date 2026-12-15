@@ -1,4 +1,4 @@
-# Tool Call Decision Spec, version 1 (revision 2)
+# Tool Call Decision Spec 1.0
 
 This spec defines how a **gate** (a small library that judges tool calls, such as tool-rbac or
 tool-budget) and a **combiner** (such as tooljigi) talk to each other. A gate that follows it works
@@ -8,9 +8,17 @@ The machine-readable test cases in [`conformance.json`](conformance.json) are pa
 
 ## 1. Call context
 
-A combiner gives each gate one call context. It is read-only all the way down: nested mappings, lists
-and sets in `args`, `principal.attrs` and `meta` cannot be changed either, so one gate cannot alter what
-the next gate (or the tool) sees. A gate that needs a writable copy makes its own.
+A combiner gives each gate one call context. Its plain data is read-only all the way down: `args`,
+`principal.attrs` and `meta`, and every mapping, list and set inside them (of any concrete type, such as
+an ordered or default dictionary), cannot be changed, so one gate cannot alter what the next gate (or
+the tool) sees. `args` is a mapping that encodes as a JSON
+object whenever its values are JSON values (in Python: a `dict` subclass), so a gate may hash or
+serialize it directly. Values that are not plain containers - an application object passed as an
+argument, a framework's tool object in `meta["tool"]` - are passed as they are: a combiner cannot
+freeze them, and gates must not change them. A gate that needs a writable copy makes its own.
+
+The tool runs with a copy of exactly the arguments the gates last saw, never with containers the
+caller still holds (another thread could change those between the check and the call).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -19,7 +27,7 @@ the next gate (or the tool) sees. A gate that needs a writable copy makes its ow
 | `principal` | object or null | The caller: `id` (string or null), `roles` (list of strings), `via` (delegation chain of agent ids, outermost first), `attrs` (mapping). `null` when no caller is known. |
 | `phase` | `"list"` or `"call"` | `list`: deciding whether the model may *see* the tool. `call`: deciding whether it may *run*. |
 | `session` | string or null | Session id, if the application provides one. |
-| `meta` | mapping | Free-form data from the adapter, e.g. `{"framework": "fastmcp"}`. In the `list` phase, `meta["tool"]` is the tool object as the framework gave it (name, description, schema), for gates that judge a tool by its definition. |
+| `meta` | mapping | Free-form data from the adapter, e.g. `{"framework": "fastmcp"}`. In the `list` phase, `meta["tool"]` is the tool's definition (name, description, schema), for gates that judge a tool by its definition; in the `call` phase it is the definition of exactly the tool (and version) about to run, when the adapter knows it. An adapter should give the definition in the form the client receives (for MCP: the `tools/list` entry). |
 
 ## 2. Gate
 
@@ -55,12 +63,11 @@ A gate's decision has a `verdict`, an optional `reason` (short, stable string) a
 | `ask` | A human (or other approver) must approve before the call runs. |
 | `modify` | The call may run with the arguments in `args` instead. |
 
-A combiner accepts these forms: a native decision object; a mapping with a `verdict` key; an object
-with a `verdict` attribute (a string or an enum whose value is one); or an object with a boolean
-`allowed` attribute (`true` = allow, `false` = deny). The `allowed` form is **deprecated**: a combiner
-should warn, and the next major version drops it (an object can carry an `allowed` attribute by
-accident, and a security boundary should not guess). Any other value, an unknown verdict, or
-`modify` without a mapping `args`, is an **invalid decision**.
+A combiner accepts these forms: a native decision object; a mapping with a `verdict` key; or an object
+with a `verdict` attribute (a string or an enum whose value is one). Any other value, an unknown
+verdict, or `modify` without a mapping `args`, is an **invalid decision**. An object with only a
+boolean `allowed` is invalid too: an object can carry an `allowed` attribute by accident, and a
+security boundary should not guess.
 
 ## 4. Combining
 
@@ -93,7 +100,10 @@ A combiner should keep a **trail** of every gate answer (gate name, verdict or `
 reason) in order, across both passes, and give it to sinks, so an audit log shows why a call ran.
 
 Before running gates, a combiner denies on its own: an invalid tool name (`invalid_tool`),
-non-mapping arguments (`invalid_args`), or a caller that could not be resolved (`principal_error`).
+non-mapping arguments (`invalid_args`), a caller that could not be resolved (`principal_error`), and,
+unless the application explicitly allows anonymous calls, a call with no caller context
+(`no_context`) or with a `null` principal (`no_principal`). A missing caller is a mistake far more
+often than a choice, and a gate that does not look at the caller would otherwise let it through.
 
 ## 5. Enforcement
 
@@ -102,6 +112,12 @@ non-mapping arguments (`invalid_args`), or a caller that could not be resolved (
   answers exactly `true`; with no approver, or any other answer, the call is denied
   (`approval_unavailable`, `approval_denied`, `approval_error`). The approver sees the context of the
   **final** arguments: what a human approves is exactly what runs.
+- **After approval:** a human may take minutes to answer, and the world can change meanwhile (a kill
+  switch, a revoked role, a changed tool definition). So after an approver answers `true` the
+  combiner runs every gate's `check` once more on the same call. The call is denied if the result is
+  `deny`, if its final arguments differ from the ones the approver saw, or if a gate asks that did not
+  ask before (`changed_during_approval`). An `ask` from a gate that asked before is covered by the
+  approval.
 - **Admit:** after approval, each gate's `admit` runs (see 2). A `deny`, an error or an invalid result
   stops the call.
 - **Run:** the tool gets exactly the final arguments. An argument a gate removed is gone.
@@ -113,11 +129,11 @@ non-mapping arguments (`invalid_args`), or a caller that could not be resolved (
 
 ## 6. Versioning
 
-This is version 1. Adding optional context fields or decision keys is not a breaking change; gates
-must ignore fields they do not know. Changing a verdict, the precedence or a default is a new major
-version.
+This is version 1.0 of the spec, published with tooljigi 1.0. Adding optional context fields or
+decision keys is a minor change (1.1, ...): gates must ignore fields they do not know. Changing a
+verdict, the precedence, a default or what counts as a valid decision is a new major version (2.0).
 
-**Revision 2** (tooljigi 0.3) closes holes found in review without changing what a gate returns or
-receives: `ask` alone is denied, every gate re-checks modified arguments, the approver sees the final
-arguments, the context is read-only all the way down, and the optional `admit` hook and `outcome.ran`
-were added. A combiner following revision 1 can deny less than revision 2 requires; gates need no change.
+Drafts before 1.0 (used by tooljigi 0.1-0.3) differed: they let `ask` alone run a call, did not
+re-check modified arguments, showed the approver the arguments before a modify, froze only the top
+level of the context, and accepted an object with only a boolean `allowed`. A gate written for a
+draft needs no change, unless it returned a bare `allowed`.

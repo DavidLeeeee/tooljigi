@@ -3,9 +3,93 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, minor versions may contain breaking changes;
-the Tool Call Decision Spec has its own version (currently 1).
+the Tool Call Decision Spec has its own version (currently 1.0).
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-15
+
+Coming from 0.x: see [MIGRATING.md](MIGRATING.md).
+
+### Security
+
+Fixes from the 1.0.0 pre-release reviews (each has a regression test):
+
+- **FastMCP versions:** a call naming a tool version (`_meta.fastmcp.version`) was checked against the
+  newest version but ran the one requested, so gates such as tool-locker judged another definition.
+  The adapter now looks up the requested version, checks it, and pins the call to exactly that version;
+  an unreadable version is denied.
+- **Approval waits:** a kill switch turned on, a revoked role or a changed lockfile while a human was
+  approving did not stop the call. After an approval every gate decides once more; the call is denied
+  if a gate now denies, the arguments would differ, or a new gate asks (`changed_during_approval`).
+  `KillSwitch` also checks again in `admit`, right before the call.
+- **Unknown callers:** with a gate that ignores the caller (`[jigi] allow`, `AllowList`, your own), a
+  call outside `jigi.context(...)`, in a thread the context did not reach, or with a resolver returning
+  `None` ran, although the README said nothing runs. Such calls are now denied (`no_context`,
+  `no_principal`) unless `Jigi(allow_anonymous=True)`.
+- **`@protect` and `self`/`cls`:** the first parameter of any function was left out of the arguments
+  gates saw if it was named `self` or `cls`, so `def f(cls, ...)` hid `cls` from every rule. Only the
+  receiver of a real method is left out now.
+- **Containers of any type:** nested `OrderedDict`, `defaultdict`, `Counter`, `UserDict` and list or set
+  subclasses reached gates writable and the tool as the caller's object. Every mapping, list and set is
+  now frozen for gates and copied for the tool.
+- **Generators:** `@protect` on a generator function checked when the generator was created and ran
+  the body later, after the context, kill switch and budget had moved on. It is refused (`TypeError`).
+- **`Decision` with a string verdict** made the combiner raise `AttributeError` (no audit event). The
+  verdict is validated (`invalid_decision`), and `Decision("deny", ...)` is accepted.
+- **Old gates:** gates and sinks from family releases with known bypasses are refused at start-up
+  (`ConfigError`, or `allow_old_gates=True`).
+- **Logs:** gate, approver, resolver and sink exceptions are logged with their type at ERROR and their
+  text only at DEBUG, since the text may quote arguments.
+- Top-level arguments reached gates as a `MappingProxyType`, which `json.dumps` cannot encode, so
+  gates fell back to `repr` and the same call with its keys in another order looked new (tool-budget's
+  `repeat_limit` was bypassed this way). `ctx.args` is now a read-only `dict` at every level.
+- `ctx.meta` was a plain dict: a gate could change it for the next gates, and in the list phase change
+  the tool definition the model then saw. It is read-only now (a dict tool definition is a frozen
+  copy; `filter()` still returns the originals).
+- `@protect` ran an unchanged call with the caller's own objects, so a change another thread made
+  between the check and the call reached the body unchecked. The body now always gets a copy of
+  what the gates saw.
+
+### Changed (breaking)
+
+- Calls with no known caller are denied (`no_context`, `no_principal`); `allow_anonymous=True` lets
+  gates decide with `principal=None` as before.
+- The FastMCP adapter gives gates the MCP wire form of the tool (`meta["tool"]` is a read-only dict),
+  so a lockfile made from `tools/list` matches; the version is in `meta["tool_version"]`.
+- The LangGraph/LangChain adapters set the session to the run's `thread_id` (unless the context set one).
+- `@protect` refuses generator functions and checks a `self`/`cls` parameter of plain functions.
+- A gate result with only a boolean `allowed` and no `verdict` is refused (`invalid_decision`); it was
+  deprecated in 0.3. For tool-rbac register `RBACGate`.
+- `Principal.of(None)` returns `None` ("no caller"), the meaning `None` has everywhere else, instead of
+  an anonymous principal.
+- The spec is now "Tool Call Decision Spec 1.0" (`conformance.json`: `"version": "1.0"`, no
+  `revision`). Its context section says exactly what is read-only.
+
+### Added
+
+- `Jigi(allow_anonymous=..., allow_old_gates=...)`, `Jigi.session(id)`, `Jigi.current_session()`,
+  `filter(definition=...)`.
+- `session_from=` for all adapters; `tooljigi.adapters.langgraph.thread_id`;
+  `tooljigi.adapters.langchain.checked_middleware` (raises if a middleware after `JigiMiddleware`
+  wraps tool calls, which would bypass the gates).
+- README: who supplies the caller and session, middleware order, raw arguments, no timeouts, policy
+  reloads, `check()` only decides.
+- The FastMCP and LangGraph/LangChain adapters pass the tool about to run as `ctx.meta["tool"]` in the
+  call phase too, so tool-locker compares its definition right before the call.
+- `benchmarks/overhead.py` and the numbers in the README (about 15-25 µs per call for tooljigi itself).
+- A Stability section: from 1.0 the package follows Semantic Versioning.
+
+### Changed
+
+- The gate extras require the 1.0 versions of the gate packages, below 2 (`>=1.0.0,<2`; tool-rbac
+  `>=1.1.2,<2`).
+- SECURITY.md: the previous minor release also gets security fixes for six months; deprecation and
+  Python support rules are written down. Reason codes are part of the API (listed in the README).
+
+### Stability
+
+From 1.0.0 this package follows Semantic Versioning; see "Stability" in the README.
 
 ## [0.3.0] - 2026-12-15
 
@@ -101,7 +185,8 @@ Fixes from a code review. Each one has a regression test; the rules are in the s
 - Adapters: FastMCP middleware, LangGraph `ToolNode` interceptors, LangChain `create_agent` middleware.
 - Tool Call Decision Spec v1 (`spec/decision-spec.md`) with machine-readable conformance cases.
 
-[Unreleased]: https://github.com/DavidLeeeee/tooljigi/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/DavidLeeeee/tooljigi/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/DavidLeeeee/tooljigi/compare/v0.3.0...v1.0.0
 [0.3.0]: https://github.com/DavidLeeeee/tooljigi/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/DavidLeeeee/tooljigi/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/DavidLeeeee/tooljigi/releases/tag/v0.1.0

@@ -50,7 +50,7 @@ def rewriting_gate(index: int, change: Any, seen: list[dict[str, Any]]) -> Funct
 @given(st.one_of(NAMES, LONG_NAMES))
 def test_valid_names_reach_gates_unchanged(name: str) -> None:
     seen: list[str] = []
-    j = Jigi([FunctionGate("look", lambda c: seen.append(c.tool) or {"verdict": "allow"})])
+    j = Jigi([FunctionGate("look", lambda c: seen.append(c.tool) or {"verdict": "allow"})], allow_anonymous=True)
     decision = j.check(name, {})
     assert seen == [name] and decision.tool == name and decision.allowed
 
@@ -112,7 +112,9 @@ def test_protect_runs_with_what_the_gates_last_saw(args: dict[str, Any], drop: f
         target = {k: v for k, v in current.items() if k not in drop}
         return None if target == current else {"verdict": "modify", "args": target}
 
-    j = Jigi([FunctionGate("allow", lambda c: {"verdict": "allow"}), FunctionGate("strip", strip)])
+    j = Jigi(
+        [FunctionGate("allow", lambda c: {"verdict": "allow"}), FunctionGate("strip", strip)], allow_anonymous=True
+    )
 
     @j.protect
     def tool(path: Any = "default", force: Any = False) -> dict[str, Any]:

@@ -3,19 +3,31 @@
 from __future__ import annotations
 
 import logging
-import warnings
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 from tooljigi.model import PRECEDENCE, CallContext, Decision, Outcome, TrailEntry, Verdict
 
-__all__ = ["GateRef", "combine", "gate_ref", "to_decision"]
+__all__ = ["GateRef", "combine", "gate_ref", "log_failure", "to_decision"]
 
 logger = logging.getLogger("tooljigi")
 
 SELF = "tooljigi"
 MAX_REASON = 200
+
+
+def log_failure(message: str, *args: object) -> None:
+    """Log the exception being handled without its text.
+
+    Gate, approver, resolver and sink exceptions may quote call arguments (tokens,
+    passwords), so ERROR names only the exception type; the traceback, with the
+    message, is logged at DEBUG.
+    """
+    exc = sys.exc_info()[1]
+    logger.error("tooljigi: " + message + " (%s)", *args, type(exc).__name__ if exc is not None else "error")
+    logger.debug("tooljigi: details of the failure above", exc_info=exc is not None)
 
 
 class InvalidDecision(ValueError):
@@ -57,7 +69,13 @@ def to_decision(raw: object, *, gate: str, tool: str) -> Decision | None:
     if raw is None:
         return None
     if isinstance(raw, Decision):
-        verdict, reason, args, gate = raw.verdict, raw.reason, raw.args, raw.gate or gate
+        try:
+            verdict = Verdict(str(getattr(raw.verdict, "value", raw.verdict)))
+        except ValueError:
+            raise InvalidDecision(f"unknown verdict {raw.verdict!r}") from None
+        reason = _text(raw.reason or verdict.value)
+        args = raw.args
+        gate = raw.gate if isinstance(raw.gate, str) and raw.gate else gate
     else:
         get: Callable[[str, Any], Any]
         if isinstance(raw, Mapping):
@@ -69,21 +87,16 @@ def to_decision(raw: object, *, gate: str, tool: str) -> Decision | None:
 
         verdict_value = get("verdict", None)
         if verdict_value is None:
-            allowed = get("allowed", None)
-            if not isinstance(allowed, bool):
-                raise InvalidDecision(f"{type(raw).__name__} has neither 'verdict' nor a boolean 'allowed'")
-            warnings.warn(
-                f"gate {gate!r} returned {type(raw).__name__} with only 'allowed'; return "
-                "{'verdict': 'allow' | 'deny', 'reason': ...} instead (a later tooljigi will refuse 'allowed')",
-                DeprecationWarning,
-                stacklevel=2,
+            hint = (
+                " (since tooljigi 1.0 a bare 'allowed' is refused: return a 'verdict')"
+                if get("allowed", None) is not None
+                else ""
             )
-            verdict = Verdict.ALLOW if allowed else Verdict.DENY
-        else:
-            try:
-                verdict = Verdict(str(getattr(verdict_value, "value", verdict_value)))
-            except ValueError:
-                raise InvalidDecision(f"unknown verdict {verdict_value!r}") from None
+            raise InvalidDecision(f"{type(raw).__name__} has no 'verdict'{hint}")
+        try:
+            verdict = Verdict(str(getattr(verdict_value, "value", verdict_value)))
+        except ValueError:
+            raise InvalidDecision(f"unknown verdict {verdict_value!r}") from None
         reason = _text(get("reason", "") or verdict.value)
         args = get("args", None)
     if verdict is Verdict.MODIFY and not isinstance(args, Mapping):
@@ -105,7 +118,7 @@ def _run(
         try:
             raw = gate.check(current)
         except Exception:
-            logger.exception("tooljigi: gate %r raised; denying %r", gate.name, ctx.tool)
+            log_failure("gate %r raised; denying %r", gate.name, ctx.tool)
             trail.append(TrailEntry(gate.name, "error", "gate_error"))
             return Decision(Verdict.DENY, ctx.tool, "gate_error", gate.name), decided, current, trail
         try:

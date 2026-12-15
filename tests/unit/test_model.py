@@ -17,7 +17,6 @@ class User:
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        (None, Principal()),
         ("admin", Principal(roles=("admin",))),
         (["a", "b"], Principal(roles=("a", "b"))),
         (("a",), Principal(roles=("a",))),
@@ -29,6 +28,11 @@ class User:
 )
 def test_principal_of(value: object, expected: Principal) -> None:
     assert Principal.of(value) == expected
+
+
+def test_principal_of_none_is_no_caller() -> None:
+    """N5 (re-review): None never becomes an anonymous principal with no roles."""
+    assert Principal.of(None) is None
 
 
 def test_principal_of_keeps_principal_and_attrs() -> None:

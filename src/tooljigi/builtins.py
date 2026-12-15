@@ -92,6 +92,10 @@ class KillSwitch:
             return Decision(Verdict.DENY, ctx.tool, "kill_switch", self.name)
         return None
 
+    def admit(self, ctx: CallContext) -> Decision | None:
+        """Read the switch once more right before the call runs (after any approval wait)."""
+        return self.check(ctx)
+
 
 class AllowList:
     """Allow tools by name for everyone; optionally deny some.

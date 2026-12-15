@@ -16,7 +16,16 @@ ask not to be.
 
 ## Supported versions
 
-Only the latest minor release receives security fixes.
+| Version | Security fixes |
+| --- | --- |
+| Latest 1.x minor release | Yes |
+| Previous 1.x minor release | Yes, for 6 months after the next minor release |
+| Older releases (all 0.x: they have known bypasses, listed in the CHANGELOG) | No: upgrade |
+
+- **Python:** every CPython version from 3.11 that has not reached its end of life. Support for a
+  Python version ends with the first minor release after its end of life.
+- **Deprecation:** before anything in the public API is removed, it raises `DeprecationWarning` for at
+  least one minor release and at least three months; it is removed only in a new major version.
 
 ## Scope
 
@@ -24,6 +33,13 @@ In scope: anything that lets a call run when the combined decision is not `allow
 approved `ask`), that shows a denied tool in a filtered list, that leaks one caller's context into
 another's, or that crashes or hangs on untrusted tool names or arguments.
 
+Also in scope: a call that runs although the caller is unknown (no context, `None` caller) without
+`allow_anonymous=True`; a call that runs after an approval although a gate would now deny it; a gate
+judging a different tool definition, version or arguments than the ones that run; argument values
+reaching logs through tooljigi itself.
+
 Out of scope (documented limitations): authentication, argument validation inside tools, isolation from
-malicious code running in the same process, and calls that do not go through `@protect`, `execute` or an
-adapter.
+malicious code running in the same process, calls that do not go through `@protect`, `execute` or an
+adapter (`check()` only decides), middleware placed between the adapter and the tool, gates or approvers
+that never return (tooljigi has no timeout), and session or caller ids an application takes from an
+untrusted client.

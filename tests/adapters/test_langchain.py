@@ -198,7 +198,10 @@ def test_tool_node_body_denial_is_not_reported_as_this_calls_denial() -> None:
     from tooljigi import ToolDenied
     from tooljigi.adapters.langgraph import wrap_tool_call
 
-    jigi = Jigi([FunctionGate("all", lambda c: {"verdict": "allow"} if c.tool != "inner" else {"verdict": "deny"})])
+    jigi = Jigi(
+        [FunctionGate("all", lambda c: {"verdict": "allow"} if c.tool != "inner" else {"verdict": "deny"})],
+        allow_anonymous=True,
+    )
 
     @jigi.protect
     def inner() -> None:
@@ -217,3 +220,13 @@ def test_tool_node_body_denial_is_not_reported_as_this_calls_denial() -> None:
     with pytest.raises(ToolDenied):
         wrap_tool_call(jigi)(request, body)
     assert RAN == ["body"]
+
+
+def test_tool_node_call_phase_gets_the_tool_object() -> None:
+    seen: list[object] = []
+    jigi = Jigi(
+        [FunctionGate("look", lambda c: seen.append(c.meta.get("tool")) or {"verdict": "allow"})], allow_anonymous=True
+    )
+    app = graph(**tool_node_kwargs(jigi))
+    app.invoke({"messages": [AIMessage(content="", tool_calls=[{"name": "search", "args": {"q": "x"}, "id": "c1"}])]})
+    assert seen and getattr(seen[-1], "name", None) == "search"

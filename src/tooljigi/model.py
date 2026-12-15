@@ -6,10 +6,11 @@ A gate package never has to import tooljigi. Its ``check(ctx)`` may return:
 * a :class:`Decision`,
 * a mapping ``{"verdict": "allow" | "deny" | "ask" | "modify", "reason": str, "args": {...}}``,
 * any object with a ``verdict`` attribute (a string or an enum whose value is one),
-  plus optional ``reason`` and ``args``,
-* any object with a boolean ``allowed`` attribute and an optional ``reason``
-  (for example ``tool_rbac.Decision``): ``True`` is allow, ``False`` is deny.
-  Deprecated: it warns, and a later version will refuse it.
+  plus optional ``reason`` and ``args``.
+
+An object with only a boolean ``allowed`` (tooljigi 0.x accepted it) is refused
+since 1.0: an attribute that happens to be called ``allowed`` must not open a
+security boundary. tool-rbac users register ``RBACGate``.
 
 Anything else is treated as a deny, because a gate that cannot be understood
 must not let a call through. See ``spec/decision-spec.md``.
@@ -20,14 +21,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, cast, overload
 
 __all__ = ["CallContext", "Decision", "Event", "Outcome", "Phase", "Principal", "TrailEntry", "Verdict", "thaw"]
 
 Phase = Literal["list", "call"]
-
-_EMPTY: Mapping[str, Any] = MappingProxyType({})
 
 
 class Verdict(StrEnum):
@@ -80,48 +78,73 @@ class FrozenSet(set[Any]):
         return (set, (set(self),))
 
 
+_EMPTY: Mapping[str, Any] = FrozenDict()
+
+
 def _deep(value: Any) -> Any:
-    """Read-only copy of plain containers (dict, list, set, tuple), all the way down."""
-    if type(value) is dict or type(value) is FrozenDict or type(value) is MappingProxyType:
+    """Read-only copy of containers, all the way down.
+
+    Every mapping (``dict``, ``OrderedDict``, ``defaultdict``, ``MappingProxyType``, ...)
+    becomes a :class:`FrozenDict`, every ``list`` (or subclass) a :class:`FrozenList`, every
+    ``set`` (or subclass) a :class:`FrozenSet`; tuples are rebuilt with frozen items (a
+    named tuple keeps its type). Other values are passed as they are.
+    """
+    if isinstance(value, Mapping):
         frozen = FrozenDict()
         for key, item in value.items():
             dict.__setitem__(frozen, key, _deep(item))
         return frozen
-    if type(value) is list or type(value) is FrozenList:
+    if isinstance(value, list):
         items = FrozenList()
         list.extend(items, (_deep(item) for item in value))
         return items
-    if type(value) is set or type(value) is FrozenSet:
+    if isinstance(value, set):
         members = FrozenSet()
         set.update(members, (_deep(item) for item in value))
         return members
-    if type(value) is tuple:
-        return tuple(_deep(item) for item in value)
+    if isinstance(value, tuple):
+        return _tuple(value, _deep)
     return value
+
+
+def _tuple(value: tuple[Any, ...], each: Any) -> tuple[Any, ...]:
+    items = [each(item) for item in value]
+    make = getattr(type(value), "_make", None)
+    if type(value) is not tuple and callable(make):  # a named tuple keeps its fields
+        return cast(tuple[Any, ...], make(items))
+    return tuple(items)
 
 
 def thaw(value: Any) -> Any:
     """A writable copy of call data: the reverse of the read-only view gates get.
 
-    Containers come back as the plain type they had (dict, list, set, tuple);
-    every other value is passed through unchanged.
+    Mappings come back as ``dict``, lists as ``list``, sets as ``set`` (subclass types such
+    as ``OrderedDict`` are not kept); tuples as tuples (named tuples keep their type).
+    Every other value is passed through unchanged.
     """
-    if isinstance(value, FrozenDict | MappingProxyType) or type(value) is dict:
+    if isinstance(value, Mapping):
         return {key: thaw(item) for key, item in value.items()}
-    if isinstance(value, FrozenList) or type(value) is list:
+    if isinstance(value, list):
         return [thaw(item) for item in value]
-    if isinstance(value, FrozenSet) or type(value) is set:
+    if isinstance(value, set):
         return {thaw(item) for item in value}
-    if type(value) is tuple:
-        return tuple(thaw(item) for item in value)
+    if isinstance(value, tuple):
+        return _tuple(value, thaw)
     return value
 
 
 def _freeze(mapping: Mapping[str, Any] | None) -> Mapping[str, Any]:
-    """Read-only all the way down, so one gate cannot change what the next gate (or the tool) sees."""
+    """Read-only all the way down, so one gate cannot change what the next gate (or the tool) sees.
+
+    The result is a :class:`FrozenDict`: ``isinstance(args, dict)`` holds and ``json.dumps(args)``
+    works whenever the values are JSON values.
+    """
     if mapping is None:
         return _EMPTY
-    return MappingProxyType({key: _deep(value) for key, value in mapping.items()})
+    frozen = FrozenDict()
+    for key, value in mapping.items():
+        dict.__setitem__(frozen, key, _deep(value))
+    return frozen
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,18 +157,28 @@ class Principal:
     """Delegation chain, outermost first: ``("assistant", "sub-agent")``."""
     attrs: Mapping[str, Any] = field(default_factory=lambda: _EMPTY)
 
+    @overload
     @classmethod
-    def of(cls, value: object) -> Principal:
+    def of(cls, value: None) -> None: ...
+
+    @overload
+    @classmethod
+    def of(cls, value: object) -> Principal: ...
+
+    @classmethod
+    def of(cls, value: object) -> Principal | None:
         """Build a Principal from what an app's resolver returned.
 
-        Accepts a Principal, ``None``, a role string, a list/tuple/set of role
-        strings, a mapping with ``id`` / ``roles`` / ``via`` / ``attrs`` keys, or
-        an object with ``roles`` (and optionally ``id``) attributes.
+        Accepts a Principal, a role string, a list/tuple/set of role strings, a
+        mapping with ``id`` / ``roles`` / ``via`` / ``attrs`` keys, or an object with
+        ``roles`` (and optionally ``id``) attributes. ``None`` stays ``None``: it
+        means "no caller is known", which gates deny or abstain on - never an
+        anonymous principal with no roles.
         """
         if isinstance(value, Principal):
             return value
         if value is None:
-            return cls()
+            return None
         if isinstance(value, str):
             return cls(roles=(value,))
         if isinstance(value, (list, tuple, set, frozenset)):
@@ -205,6 +238,9 @@ class CallContext:
     phase: Phase = "call"
     session: str | None = None
     meta: Mapping[str, Any] = field(default_factory=lambda: _EMPTY)
+    """Framework details (``meta["tool"]`` is the tool definition). Read-only like ``args``;
+    objects that are not plain containers (a framework's tool object) are the originals and
+    must not be changed."""
 
     def with_args(self, args: Mapping[str, Any]) -> CallContext:
         return replace(self, args=_freeze(args))
@@ -233,6 +269,10 @@ class Decision:
     """The arguments the call will run with (set for ``modify``, and for ``ask`` after a modify)."""
     trail: tuple[TrailEntry, ...] = field(default=(), compare=False)
     """Every gate's answer, in the order the gates ran, for audit logs."""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.verdict, Verdict):
+            object.__setattr__(self, "verdict", Verdict(self.verdict))  # "deny" -> Verdict.DENY; junk raises
 
     @property
     def allowed(self) -> bool:

@@ -85,6 +85,8 @@ def test_reference_config_runs_every_gate(workdir: Path) -> None:
         assert run(jigi, "fetch_url", {"url": "https://docs.example.com/a"}) == "denied:tool_definition_changed"
 
     with jigi.context({"id": "alice", "roles": ["admin"]}, session="s2"):
+        assert run(jigi, "delete_user", {"user_id": "7"}) == "denied:tool_definition_unverified"  # never listed
+        assert "delete_user" in [t["name"] for t in jigi.filter(TOOLS)]
         assert run(jigi, "delete_user", {"user_id": "7"}) == "ran"  # approved by kim
         with delegation.delegate("researcher", tools=["search_docs"]):
             assert [t["name"] for t in jigi.filter(TOOLS)] == ["search_docs"]
@@ -92,13 +94,15 @@ def test_reference_config_runs_every_gate(workdir: Path) -> None:
 
     report = logger.verify("logs/tool-calls.jsonl", key=LOGGER_KEY)
     assert report.ok
-    records = [json.loads(line) for line in Path("logs/tool-calls.jsonl").read_text().splitlines()]
+    lines = Path("logs/tool-calls.jsonl").read_text().splitlines()
+    records = [r for r in map(json.loads, lines) if r["event"] != "log.start"]
     assert any(r["data"]["reason"] == "approved: approval_required" for r in records)
 
 
 def test_refused_approval(workdir: Path) -> None:
     jigi, _ = build(workdir, approve.Answer(False, "kim"))
     with jigi.context({"id": "alice", "roles": ["admin"]}, session="s1"):
+        jigi.filter(TOOLS)
         assert run(jigi, "delete_user") == "denied:approval_denied"
 
 
@@ -179,9 +183,48 @@ def test_log_has_the_trail_and_results_only_on_request(workdir: Path) -> None:
     with jigi.context({"id": "bob", "roles": ["viewer"]}):
         jigi.execute("get_user", {}, lambda a: "SECRET")
     rows = {
-        name: [json.loads(line) for line in Path(name).read_text().splitlines()]
+        name: [r for r in map(json.loads, Path(name).read_text().splitlines()) if r["event"] != "log.start"]
         for name in ("quiet.jsonl", "loud.jsonl")
     }
     assert rows["quiet.jsonl"][0]["data"]["trail"][0]["gate"] == "rbac"
     assert all("SECRET" not in json.dumps(row) for row in rows["quiet.jsonl"])
     assert rows["loud.jsonl"][-1]["data"]["result"] == "SECRET"
+
+
+# ------------------------------------------------ re-review: gates working together through tooljigi
+
+
+def test_budget_repeat_limit_sees_through_key_order() -> None:
+    """N1/B1: the same call with its keys in another order is still a repeat."""
+    jigi = Jigi([rbac.RBACGate.from_config({"roles": {"u": {"allow": ["*"]}}}), budget.BudgetGate(repeat_limit=2)])
+    results = []
+    with jigi.context({"id": "alice", "roles": ["u"]}, session="s1"):
+        for call_args in ({"a": 1, "b": 2}, {"a": 1, "b": 2}, {"b": 2, "a": 1}):
+            results.append(jigi.execute("search_docs", call_args, lambda a: "ran", denied=lambda d: d.reason))
+    assert results[:2] == ["ran", "ran"] and results[2].startswith("repeated_call:search_docs")
+
+
+def test_delegation_ceiling_applies_from_principal_via() -> None:
+    """D1: a sub-agent named in via is capped even without a chain object."""
+    ceilings = delegate.Delegation(agents={"researcher": ["search_docs", "get_*"]})
+    jigi = Jigi([rbac.RBACGate.from_config({"roles": {"admin": {"allow": ["*"]}}}), ceilings])
+    with jigi.context({"id": "alice", "roles": ["admin"], "via": ["researcher"]}):
+        assert jigi.check("get_user", {}).allowed
+        assert jigi.check("delete_user", {}).reason == "delegation_ceiling:researcher"
+    with jigi.context({"id": "alice", "roles": ["admin"], "via": ["rogue"]}):
+        assert jigi.check("get_user", {}).reason == "delegation_unknown_agent:rogue"
+
+
+def test_logger_verifies_and_pins_its_log(workdir: Path) -> None:
+    """Format 2 through the sink: the file pins its log id and the head a person stores."""
+    sink = logger.LoggerSink("audit.jsonl", hmac_key=LOGGER_KEY)
+    jigi = Jigi([rbac.RBACGate.from_config({"roles": {"u": {"allow": ["*"]}}})], sinks=[sink])
+    with jigi.context({"id": "alice", "roles": ["u"]}):
+        jigi.execute("get_user", {"password": "hunter2", "url": "https://u:pw@x.example/"}, lambda a: "ok")
+    count, head = sink.log.head
+    report = logger.verify(
+        "audit.jsonl", key=LOGGER_KEY, expect_head=head, expect_count=count, expect_log=sink.log.log_id
+    )
+    assert report.ok and report.format == 2
+    text = Path("audit.jsonl").read_text()
+    assert "hunter2" not in text and ":pw@" not in text

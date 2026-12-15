@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 3 * * *"  # daily: the family-main job tests the gate packages' main branches
 
 permissions:
   contents: read
@@ -57,6 +59,79 @@ jobs:
             "pytest>=8" "pytest-asyncio>=1.0" "hypothesis>=6.100"
       - name: Test
         run: .venv/bin/python -m pytest -q
+
+  family-main:
+    name: family (gate packages from their main branches)
+    # The other jobs test against the gate packages on PyPI (uv.lock). This one tests the code that
+    # will be released next: every gate package checked out from its main branch.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DavidLeeeee/tool-rbac
+          path: family/tool-rbac
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DavidLeeeee/tool-logger
+          path: family/tool-logger
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DavidLeeeee/tool-budget
+          path: family/tool-budget
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DavidLeeeee/tool-approve
+          path: family/tool-approve
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DavidLeeeee/tool-locker
+          path: family/tool-locker
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DavidLeeeee/tool-args
+          path: family/tool-args
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DavidLeeeee/agent-card-verify
+          path: family/agent-card-verify
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DavidLeeeee/tool-delegate
+          path: family/tool-delegate
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DavidLeeeee/tool-policy-test
+          path: family/tool-policy-test
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+      - name: Install tooljigi and every gate package from source
+        run: |
+          uv venv
+          uv pip install -e ".[fastmcp,langchain]" -e family/tool-rbac -e family/tool-logger -e family/tool-budget -e family/tool-approve -e family/tool-locker -e family/tool-args -e family/agent-card-verify -e family/tool-delegate -e family/tool-policy-test \
+            "pytest>=8" "pytest-asyncio>=1.0" "hypothesis>=6.100"
+      - name: Test
+        run: .venv/bin/python -m pytest -q
+      - name: Run the examples
+        run: |
+          for example in examples/*.py; do
+            case "$example" in
+              examples/fastmcp_server.py) ;;
+              *) echo "::group::$example"; .venv/bin/python "$example"; echo "::endgroup::" ;;
+            esac
+          done
 
   lint:
     runs-on: ubuntu-latest

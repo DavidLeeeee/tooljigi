@@ -9,18 +9,25 @@ call through the gates::
     agent = create_agent(
         model,
         tools=tools,
-        middleware=[JigiMiddleware(jigi, context_from=lambda runtime: runtime.context)],
+        middleware=checked_middleware([..., JigiMiddleware(jigi, context_from=lambda runtime: runtime.context)]),
     )
     agent.invoke({"messages": [...]}, context=current_user)
 
-Without ``context_from`` the active ``jigi.context(...)`` is used. Provider
-tools passed as dicts are kept only if their ``name`` (or ``function.name``)
-is allowed.
+``JigiMiddleware`` must be the **last** middleware that wraps tool calls (the one
+closest to the tool). A middleware after it (``ToolRetryMiddleware``, one that
+rewrites arguments, ...) would run the tool again, or with other arguments,
+without the gates. :func:`checked_middleware` raises if the order is wrong.
+
+Without ``context_from`` the active ``jigi.context(...)`` is used. Only use
+``runtime.context`` if your application (not the API client) fills it. The
+session id is the run's ``thread_id`` unless the active context sets one, or
+``session_from=`` chooses it. Provider tools passed as dicts are kept only if
+their ``name`` (or ``function.name``) is allowed.
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 
 try:
@@ -30,12 +37,42 @@ try:
 except ImportError as exc:  # pragma: no cover - exercised only without langchain
     raise ImportError("tooljigi.adapters.langchain requires LangChain 1.x: pip install 'tooljigi[langchain]'") from exc
 
-from tooljigi.adapters.langgraph import awrap_tool_call, wrap_tool_call
+from tooljigi.adapters.langgraph import SessionFrom, awrap_tool_call, wrap_tool_call
+from tooljigi.errors import ConfigError
 from tooljigi.jigi import Jigi
 
-__all__ = ["JigiMiddleware", "tool_name"]
+__all__ = ["JigiMiddleware", "checked_middleware", "tool_name"]
 
 ContextFrom = Callable[[Any], Any]
+
+
+def _wraps_tool_calls(middleware: object) -> bool:
+    kind = type(middleware)
+    return any(
+        getattr(kind, hook, None) is not getattr(AgentMiddleware, hook, None)
+        for hook in ("wrap_tool_call", "awrap_tool_call")
+    )
+
+
+def checked_middleware(middleware: Iterable[Any]) -> list[Any]:
+    """Return *middleware* as a list after checking that a :class:`JigiMiddleware` is in it and
+    that no middleware after it wraps tool calls.
+
+    ``create_agent`` runs the first middleware outermost. A middleware listed after
+    ``JigiMiddleware`` that wraps tool calls sits between the gates and the tool: a retry
+    would run the tool again unchecked, a rewrite would run arguments no gate saw.
+    """
+    items = list(middleware)
+    positions = [i for i, item in enumerate(items) if isinstance(item, JigiMiddleware)]
+    if not positions:
+        raise ConfigError("no JigiMiddleware in the middleware list")
+    after = [type(item).__name__ for item in items[positions[-1] + 1 :] if _wraps_tool_calls(item)]
+    if after:
+        raise ConfigError(
+            f"{', '.join(after)} wrap(s) tool calls after JigiMiddleware and would bypass the gates "
+            "(a retry runs the tool again unchecked); put JigiMiddleware last"
+        )
+    return items
 
 
 def tool_name(tool: object) -> object:
@@ -49,16 +86,21 @@ def tool_name(tool: object) -> object:
 
 
 class JigiMiddleware(AgentMiddleware):
-    """LangChain v1 agent middleware enforcing a :class:`~tooljigi.Jigi`."""
+    """LangChain v1 agent middleware enforcing a :class:`~tooljigi.Jigi`.
 
-    def __init__(self, jigi: Jigi, *, context_from: ContextFrom | None = None) -> None:
+    Put it last in ``create_agent(middleware=[...])`` (see :func:`checked_middleware`).
+    """
+
+    def __init__(
+        self, jigi: Jigi, *, context_from: ContextFrom | None = None, session_from: SessionFrom | None = None
+    ) -> None:
         super().__init__()
         if not isinstance(jigi, Jigi):
             raise TypeError("jigi must be a tooljigi.Jigi")
         self._jigi = jigi
         self._context_from = context_from
-        self._wrap = wrap_tool_call(jigi, context_from=context_from)
-        self._awrap = awrap_tool_call(jigi, context_from=context_from)
+        self._wrap = wrap_tool_call(jigi, context_from=context_from, session_from=session_from)
+        self._awrap = awrap_tool_call(jigi, context_from=context_from, session_from=session_from)
 
     @property
     def name(self) -> str:

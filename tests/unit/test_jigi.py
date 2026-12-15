@@ -29,7 +29,7 @@ RBAC = {"viewer": {"get_user"}, "admin": {"get_user", "delete_user", "query_db"}
 
 
 def jigi(*gates: object, **kwargs: Any) -> Jigi:
-    return Jigi(gates or (roles_gate(RBAC),), **kwargs)
+    return Jigi(gates or (roles_gate(RBAC),), **kwargs, allow_anonymous=True)
 
 
 # --------------------------------------------------------------- construction
@@ -73,6 +73,7 @@ def test_gate_classes_get_their_config_section() -> None:
         {"version": 1, "demo": {"allow": ["x"]}, "audit": {}, "jigi": {"allow": ["y"]}},
         gates=[ConfiguredGate, PlainGate],
         sinks=[ClassSink],
+        allow_anonymous=True,
     )
     assert j.gates == ("ConfiguredGate", "PlainGate", "allowlist")
     ClassSink.events.clear()
@@ -88,7 +89,7 @@ def test_unclaimed_section_is_an_error() -> None:
 def test_from_file_and_kill_switch_first(tmp_path: Path) -> None:
     path = tmp_path / "tooljigi.toml"
     path.write_text('version = 1\n[jigi]\nkill_switch_file = "STOP"\n')
-    j = Jigi.from_file(path, gates=[PlainGate])
+    j = Jigi.from_file(path, gates=[PlainGate], allow_anonymous=True)
     assert j.gates == ("kill_switch", "PlainGate")
     assert j.check("x").allowed
     (tmp_path / "STOP").write_text("")
@@ -105,7 +106,7 @@ def test_constructor_validation(caplog: pytest.LogCaptureFixture) -> None:
     with pytest.raises(TypeError, match="not a sink"):
         Jigi(sinks=[42])
     with caplog.at_level(logging.WARNING, logger="tooljigi"):
-        empty = Jigi()
+        empty = Jigi(allow_anonymous=True)
     assert "no gates registered" in caplog.text
     assert empty.check("x").reason == "no_gate_allowed"
     assert "Jigi(gates=[]" in repr(empty)
@@ -120,7 +121,7 @@ def test_context_and_principal_resolution() -> None:
     with j.context({"roles": ["viewer"]}, session="s1"):
         assert j.current_principal() == Principal(roles=("viewer",))
         events: list[CallContext] = []
-        probe = Jigi([gate("probe", lambda ctx: events.append(ctx))])
+        probe = Jigi([gate("probe", lambda ctx: events.append(ctx))], allow_anonymous=True)
         probe.check("x")  # another Jigi has its own context
         assert events[0].principal is None
         d = j.check("get_user")
@@ -233,7 +234,7 @@ def test_list_phase_and_filter() -> None:
 
 
 def test_modify_is_allow_while_listing() -> None:
-    j = Jigi([gate("m", {"verdict": "modify", "args": {"x": 1}})])
+    j = Jigi([gate("m", {"verdict": "modify", "args": {"x": 1}})], allow_anonymous=True)
     assert j.check("t", phase="list").verdict is Verdict.ALLOW
 
 
@@ -282,7 +283,9 @@ def test_record_and_sink_failures_are_contained(caplog: pytest.LogCaptureFixture
     def bad_record(ctx: CallContext, outcome: Outcome) -> None:
         raise RuntimeError("store down")
 
-    j = Jigi([FunctionGate("g", lambda c: {"verdict": "allow"}, record=bad_record)], sinks=[bad_sink])
+    j = Jigi(
+        [FunctionGate("g", lambda c: {"verdict": "allow"}, record=bad_record)], sinks=[bad_sink], allow_anonymous=True
+    )
     with caplog.at_level(logging.ERROR, logger="tooljigi"):
         assert j.execute("t", {}, lambda a: "ok") == "ok"
     assert "sink raised" in caplog.text and "failed to record" in caplog.text
@@ -290,7 +293,10 @@ def test_record_and_sink_failures_are_contained(caplog: pytest.LogCaptureFixture
 
 async def test_aexecute() -> None:
     recorded: list[Outcome] = []
-    j = Jigi([FunctionGate("g", lambda c: {"verdict": "allow"}, record=lambda c, o: recorded.append(o))])
+    j = Jigi(
+        [FunctionGate("g", lambda c: {"verdict": "allow"}, record=lambda c, o: recorded.append(o))],
+        allow_anonymous=True,
+    )
 
     async def ok(args: Mapping[str, Any]) -> str:
         return "done"
@@ -313,7 +319,7 @@ ALLOW = gate("allow", {"verdict": "allow"})
 
 
 def test_ask_without_approver_is_denied() -> None:
-    j = Jigi([ALLOW, ASK])
+    j = Jigi([ALLOW, ASK], allow_anonymous=True)
     with pytest.raises(ToolDenied) as info:
         j.execute("t", {}, lambda a: None)
     assert info.value.decision.reason == "approval_unavailable"
@@ -323,7 +329,7 @@ def test_ask_without_approver_is_denied() -> None:
 @pytest.mark.parametrize(("answer", "ok"), [(True, True), (False, False), ("yes", False), (1, False)])
 def test_sync_approver_answers(answer: object, ok: bool) -> None:
     seen: list[Decision] = []
-    j = Jigi([ALLOW, ASK], approver=lambda ctx, d: seen.append(d) or answer)
+    j = Jigi([ALLOW, ASK], approver=lambda ctx, d: seen.append(d) or answer, allow_anonymous=True)
     if ok:
         assert j.execute("t", {}, lambda a: "ran") == "ran"
     else:
@@ -334,7 +340,9 @@ def test_sync_approver_answers(answer: object, ok: bool) -> None:
 
 
 def test_approval_keeps_modified_args() -> None:
-    j = Jigi([gate("m", {"verdict": "modify", "args": {"x": 2}}), ASK], approver=lambda c, d: True)
+    j = Jigi(
+        [gate("m", {"verdict": "modify", "args": {"x": 2}}), ASK], approver=lambda c, d: True, allow_anonymous=True
+    )
     assert j.execute("t", {"x": 1}, lambda a: dict(a)) == {"x": 2}
 
 
@@ -346,7 +354,7 @@ def test_approver_errors_deny(caplog: pytest.LogCaptureFixture) -> None:
         return True
 
     for approver, reason in ((boom, "approval_error"), (async_answer, "approval_needs_async")):
-        j = Jigi([ALLOW, ASK], approver=approver)
+        j = Jigi([ALLOW, ASK], approver=approver, allow_anonymous=True)
         with caplog.at_level(logging.ERROR, logger="tooljigi"), pytest.raises(ToolDenied) as info:
             j.execute("t", {}, lambda a: None)
         assert info.value.decision.reason == reason
@@ -367,18 +375,18 @@ async def test_async_approver() -> None:
     async with j.acontext({"id": "intern"}):
         with pytest.raises(ToolDenied):
             await j.aexecute("t", {}, run)
-    sync_ok = Jigi([ALLOW, ASK], approver=lambda c, d: True)
+    sync_ok = Jigi([ALLOW, ASK], approver=lambda c, d: True, allow_anonymous=True)
     assert await sync_ok.aexecute("t", {}, run) == "ran"
 
     def boom(ctx: CallContext, d: Decision) -> bool:
         raise RuntimeError
 
-    broken = Jigi([ALLOW, ASK], approver=boom)
+    broken = Jigi([ALLOW, ASK], approver=boom, allow_anonymous=True)
     with pytest.raises(ToolDenied) as info:
         await broken.aexecute("t", {}, run)
     assert info.value.decision.reason == "approval_error"
     with pytest.raises(ToolDenied) as info:
-        await Jigi([ALLOW, ASK]).aexecute("t", {}, run)
+        await Jigi([ALLOW, ASK], allow_anonymous=True).aexecute("t", {}, run)
     assert info.value.decision.reason == "approval_unavailable"
 
 
@@ -387,7 +395,7 @@ async def test_async_approver() -> None:
 
 def test_protect_forms_and_arguments() -> None:
     seen: list[Mapping[str, Any] | None] = []
-    j = Jigi([gate("probe", lambda ctx: seen.append(ctx.args) or {"verdict": "allow"})])
+    j = Jigi([gate("probe", lambda ctx: seen.append(ctx.args) or {"verdict": "allow"})], allow_anonymous=True)
 
     @j.protect
     def query_db(sql: str, limit: int = 10, **extra: Any) -> tuple[str, int, dict[str, Any]]:
@@ -415,7 +423,7 @@ def test_protect_applies_modified_arguments() -> None:
     def cap(ctx: CallContext) -> Any:
         return {"verdict": "modify", "args": {**(ctx.args or {}), "limit": 5, "audit": True, "unknown": 1}}
 
-    j = Jigi([gate("cap", cap)])
+    j = Jigi([gate("cap", cap)], allow_anonymous=True)
 
     @j.protect
     def query_db(sql: str, limit: int = 10, **extra: Any) -> tuple[int, dict[str, Any]]:
@@ -480,23 +488,20 @@ def test_protect_rejects_bad_names() -> None:
         j.protect("x", on_deny="ignore")(lambda: None)  # type: ignore[arg-type]
 
 
-def test_tool_rbac_decisions_plug_in_directly() -> None:
-    tool_rbac = pytest.importorskip("tool_rbac")
-    guard = tool_rbac.ToolGuard.from_dict(
-        {"version": 1, "roles": {"viewer": {"allow": ["get_*"]}, "admin": {"allow": ["*"], "deny": ["drop_db"]}}},
-        resolve_roles=lambda r: r,
-    )
-    rbac = FunctionGate(
-        "rbac", lambda ctx: guard.check(ctx.tool, roles=list(ctx.principal.roles) if ctx.principal else [])
-    )
-    j = Jigi([rbac])
+def test_tool_rbac_through_rbac_gate() -> None:
+    tool_rbac = pytest.importorskip("tool_rbac", minversion="1.1")
+    policy = {"version": 1, "roles": {"viewer": {"allow": ["get_*"]}, "admin": {"allow": ["*"], "deny": ["drop_db"]}}}
+    j = Jigi([tool_rbac.RBACGate.from_config(policy)])
     with j.context("viewer"):
-        with pytest.warns(DeprecationWarning, match="only 'allowed'"):
-            viewer = (j.check("get_user"), j.check("query_db"))
-        assert viewer[0].allowed and viewer[1].reason == "no_rule"
-    with j.context("admin"), pytest.warns(DeprecationWarning, match="only 'allowed'"):
-        admin = j.check("drop_db")
-    assert admin.reason == "denied_by_rule"
+        assert j.check("get_user").allowed
+        assert j.check("query_db").reason.startswith("no_rule")
+    with j.context("admin"):
+        assert j.check("drop_db").reason.startswith("denied_by_rule")
+    guard = tool_rbac.ToolGuard.from_dict(policy, resolve_roles=lambda r: r)
+    bare = FunctionGate("rbac", lambda ctx: guard.check(ctx.tool, roles=["admin"]))
+    assert (
+        Jigi([bare], allow_anonymous=True).check("get_user").reason == "invalid_decision"
+    )  # a bare tool_rbac.Decision is refused
 
 
 class _NonCoroutineAwaitable:
@@ -506,7 +511,7 @@ class _NonCoroutineAwaitable:
 
 
 def test_mapping_config_and_non_coroutine_awaitables() -> None:
-    j = Jigi([ALLOW, ASK], config={"version": 1}, approver=lambda c, d: _NonCoroutineAwaitable())
+    j = Jigi([ALLOW, ASK], config={"version": 1}, approver=lambda c, d: _NonCoroutineAwaitable(), allow_anonymous=True)
     with pytest.raises(ToolDenied) as info:
         j.execute("t", {}, lambda a: None)
     assert info.value.decision.reason == "approval_needs_async"
@@ -522,7 +527,9 @@ def test_gates_without_record_are_skipped() -> None:
         def check(self, ctx: CallContext) -> Any:
             return {"verdict": "allow"}
 
-    j = Jigi([NoRecord(), FunctionGate("r", lambda c: None, record=lambda c, o: recorded.append(o))])
+    j = Jigi(
+        [NoRecord(), FunctionGate("r", lambda c: None, record=lambda c, o: recorded.append(o))], allow_anonymous=True
+    )
     assert j.execute("t", {}, lambda a: 1) == 1
     assert len(recorded) == 1
 

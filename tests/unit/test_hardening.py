@@ -69,7 +69,7 @@ def test_approver_sees_the_arguments_that_run() -> None:
 
     raise_amount = FunctionGate("m", on_call({"verdict": "modify", "args": {"amount": 1_000_000}}))
     ask = FunctionGate("a", on_call({"verdict": "ask"}))
-    j = Jigi([ALLOW, raise_amount, ask], approver=approver)
+    j = Jigi([ALLOW, raise_amount, ask], approver=approver, allow_anonymous=True)
     ran = j.execute("pay", {"amount": 10}, lambda a: dict(a))
     assert seen == [{"amount": 1_000_000}] and ran == {"amount": 1_000_000}
 
@@ -82,7 +82,7 @@ async def test_async_approver_sees_the_arguments_that_run() -> None:
         return True
 
     cap = FunctionGate("m", on_call({"verdict": "modify", "args": {"limit": 5}}))
-    j = Jigi([ALLOW, cap, FunctionGate("a", on_call({"verdict": "ask"}))], approver=approver)
+    j = Jigi([ALLOW, cap, FunctionGate("a", on_call({"verdict": "ask"}))], approver=approver, allow_anonymous=True)
 
     async def run(args: Mapping[str, Any]) -> Any:
         return dict(args)
@@ -104,7 +104,7 @@ def strip(*names: str) -> FunctionGate:
 
 
 def test_modify_can_remove_arguments() -> None:
-    j = Jigi([ALLOW, strip("force", "extra")])
+    j = Jigi([ALLOW, strip("force", "extra")], allow_anonymous=True)
 
     @j.protect
     def rm(path: str, force: bool = False) -> tuple[str, bool]:
@@ -126,7 +126,7 @@ def test_modify_can_remove_arguments() -> None:
 
 def test_modify_rebinds_methods_varargs_and_ignores_unknown_names() -> None:
     add = FunctionGate("add", on_call({"verdict": "modify", "args": {"a": 2, "rest": [7], "unknown": 1}}))
-    j = Jigi([ALLOW, add])
+    j = Jigi([ALLOW, add], allow_anonymous=True)
 
     class Box:
         @j.protect
@@ -137,7 +137,7 @@ def test_modify_rebinds_methods_varargs_and_ignores_unknown_names() -> None:
 
 
 async def test_async_protect_removes_arguments() -> None:
-    j = Jigi([ALLOW, strip("force")])
+    j = Jigi([ALLOW, strip("force")], allow_anonymous=True)
 
     @j.protect
     async def rm(path: str, force: bool = False) -> tuple[str, bool]:
@@ -146,16 +146,36 @@ async def test_async_protect_removes_arguments() -> None:
     assert await rm("/x", force=True) == ("/x", False)
 
 
-def test_unchanged_calls_get_the_callers_own_objects() -> None:
-    j = Jigi([ALLOW])
+def test_the_body_gets_a_copy_not_the_callers_containers() -> None:
+    j = Jigi([ALLOW], allow_anonymous=True)
     items: list[int] = []
+    handle = object()
 
     @j.protect
-    def append(target: list[int]) -> None:
+    def append(target: list[int], other: object) -> object:
         target.append(1)
+        return other
 
-    append(items)
-    assert items == [1]
+    assert append(items, handle) is handle  # objects that are not containers stay the same object
+    assert items == []  # the body changed its own copy
+
+
+def test_a_change_after_the_check_does_not_reach_the_body() -> None:
+    """N3 (re-review): the body runs with what the gates saw, not with the caller's live dict."""
+    shared = {"paths": ["ok.txt"]}
+
+    def racing(ctx: CallContext) -> dict[str, str] | None:
+        seen = list((ctx.args or {})["opts"]["paths"])
+        shared["paths"][0] = "../../etc/shadow"  # another thread, right after the check
+        return {"verdict": "allow"} if seen == ["ok.txt"] else {"verdict": "deny"}
+
+    j = Jigi([FunctionGate("racing", racing)], allow_anonymous=True)
+
+    @j.protect
+    def read(opts: dict[str, list[str]]) -> list[str]:
+        return opts["paths"]
+
+    assert read(shared) == ["ok.txt"]
 
 
 # ----------------------------------------------- H3: every gate sees the final arguments
@@ -167,7 +187,7 @@ def test_gates_before_a_modify_see_the_final_arguments() -> None:
         lambda c: {"verdict": "deny", "reason": "traversal"} if ".." in str((c.args or {}).get("path")) else None,
     )
     rewrite = FunctionGate("rewrite", on_call({"verdict": "modify", "args": {"path": "../../etc/shadow"}}))
-    j = Jigi([ALLOW, traversal, rewrite])
+    j = Jigi([ALLOW, traversal, rewrite], allow_anonymous=True)
     with pytest.raises(ToolDenied) as info:
         j.execute("read", {"path": "a"}, lambda a: dict(a))
     assert info.value.decision.reason == "traversal" and info.value.decision.gate == "args"
@@ -177,7 +197,7 @@ def test_a_gate_changing_the_arguments_again_is_denied() -> None:
     counter = iter(range(100))
     flaky = FunctionGate("flaky", on_call(None))
     flaky._check = lambda c: {"verdict": "modify", "args": {"n": next(counter)}} if c.phase == "call" else None  # type: ignore[attr-defined]
-    j = Jigi([ALLOW, flaky])
+    j = Jigi([ALLOW, flaky], allow_anonymous=True)
     decision = j.check("t", {})
     assert (decision.verdict, decision.reason, decision.gate) == (Verdict.DENY, "modify_unstable", "flaky")
     assert [e.verdict for e in decision.trail] == ["allow", "modify", "allow", "error"]
@@ -186,7 +206,7 @@ def test_a_gate_changing_the_arguments_again_is_denied() -> None:
 
 def test_idempotent_modify_passes_the_recheck() -> None:
     cap = FunctionGate("cap", lambda c: {"verdict": "modify", "args": {"limit": 5}} if c.phase == "call" else None)
-    j = Jigi([ALLOW, cap])
+    j = Jigi([ALLOW, cap], allow_anonymous=True)
     decision = j.check("t", {"limit": 50})
     assert decision.verdict is Verdict.MODIFY and dict(decision.args or {}) == {"limit": 5}
     assert [e.gate for e in decision.trail] == ["allow", "cap", "allow", "cap"]
@@ -204,13 +224,15 @@ def test_ask_alone_is_denied() -> None:
 
 
 def test_ask_with_an_allow_still_asks() -> None:
-    j = Jigi([ALLOW, FunctionGate("budget", on_call({"verdict": "ask"}))], approver=lambda c, d: True)
+    j = Jigi(
+        [ALLOW, FunctionGate("budget", on_call({"verdict": "ask"}))], approver=lambda c, d: True, allow_anonymous=True
+    )
     assert j.execute("t", {}, lambda a: "ran") == "ran"
 
 
 def test_modify_counts_as_permission() -> None:
     cap = FunctionGate("cap", on_call({"verdict": "modify", "args": {"x": 1}}))
-    assert Jigi([cap]).execute("t", {}, lambda a: dict(a)) == {"x": 1}
+    assert Jigi([cap], allow_anonymous=True).execute("t", {}, lambda a: dict(a)) == {"x": 1}
 
 
 # ------------------------------------------------------- H4: the kill switch adds both signals
@@ -234,7 +256,7 @@ def test_kill_switch_env_and_file_both_count(
     if file is not None:
         stop.write_text(file)
     monkeypatch.setenv("KS", env)
-    j = Jigi([ALLOW, KillSwitch(file=stop, env="KS")])
+    j = Jigi([ALLOW, KillSwitch(file=stop, env="KS")], allow_anonymous=True)
     assert (j.check("send").reason == "kill_switch") is stopped
 
 
@@ -242,7 +264,10 @@ def test_kill_switch_env_and_file_both_count(
 
 
 def test_message_mode_does_not_hide_a_body_that_ran() -> None:
-    j = Jigi([ALLOW, FunctionGate("no_inner", lambda c: {"verdict": "deny"} if c.tool == "inner" else None)])
+    j = Jigi(
+        [ALLOW, FunctionGate("no_inner", lambda c: {"verdict": "deny"} if c.tool == "inner" else None)],
+        allow_anonymous=True,
+    )
     effects: list[str] = []
 
     @j.protect
@@ -270,7 +295,10 @@ def test_message_mode_does_not_hide_a_body_that_ran() -> None:
 
 
 async def test_async_message_mode_does_not_hide_a_body_that_ran() -> None:
-    j = Jigi([ALLOW, FunctionGate("no_inner", lambda c: {"verdict": "deny"} if c.tool == "inner" else None)])
+    j = Jigi(
+        [ALLOW, FunctionGate("no_inner", lambda c: {"verdict": "deny"} if c.tool == "inner" else None)],
+        allow_anonymous=True,
+    )
 
     @j.protect
     async def inner() -> str:
@@ -285,7 +313,7 @@ async def test_async_message_mode_does_not_hide_a_body_that_ran() -> None:
 
 
 def test_execute_denied_callback() -> None:
-    j = Jigi([FunctionGate("no", lambda c: {"verdict": "deny", "reason": "nope"})])
+    j = Jigi([FunctionGate("no", lambda c: {"verdict": "deny", "reason": "nope"})], allow_anonymous=True)
     assert j.execute("t", {}, lambda a: 1, denied=lambda d: d.reason) == "nope"
 
 
@@ -294,7 +322,7 @@ def test_execute_denied_callback() -> None:
 
 def test_principal_none_is_no_caller() -> None:
     seen: list[object] = []
-    j = Jigi([FunctionGate("look", lambda c: seen.append(c.principal) or {"verdict": "allow"})])
+    j = Jigi([FunctionGate("look", lambda c: seen.append(c.principal) or {"verdict": "allow"})], allow_anonymous=True)
     j.check("t", principal=None)
     with j.context(None):
         j.check("t")
@@ -327,6 +355,7 @@ def test_results_reach_only_sinks_that_ask_for_them() -> None:
     j = Jigi(
         [FunctionGate("allow", lambda c: {"verdict": "allow"}, record=lambda c, o: recorded.append(o))],
         sinks=[plain.append, auditor],
+        allow_anonymous=True,
     )
     j.execute("t", {}, lambda a: "secret")
     plain_result = next(e for e in plain if e.kind == "result")
@@ -356,7 +385,7 @@ def test_nested_call_data_is_read_only_for_gates() -> None:
                 attempts.append("blocked")
         return {"verdict": "allow"}
 
-    j = Jigi([FunctionGate("meddle", meddle)])
+    j = Jigi([FunctionGate("meddle", meddle)], allow_anonymous=True)
     original = {"items": [1, [2]], "opts": {"deep": {"k": [1]}}, "tags": {"a"}, "pair": (1, [2])}
     got = j.execute("t", original, lambda a: a)
     assert attempts == ["blocked"] * 4
@@ -388,7 +417,7 @@ def test_frozen_containers_behave_like_their_types() -> None:
 @pytest.mark.parametrize(("mode", "count"), [("denied", 1), ("all", 2), ("none", 0)])
 def test_list_events(mode: Any, count: int) -> None:
     events: list[Event] = []
-    j = Jigi([AllowList(allow=["a"], deny=["b"])], sinks=[events.append], list_events=mode)
+    j = Jigi([AllowList(allow=["a"], deny=["b"])], sinks=[events.append], list_events=mode, allow_anonymous=True)
     assert j.filter(["a", "b"]) == ["a"]
     assert len(events) == count
 
@@ -448,7 +477,7 @@ class Reserve:
 
 def test_admit_sees_the_same_context_as_record() -> None:
     gate = Reserve()
-    j = Jigi([ALLOW, gate])
+    j = Jigi([ALLOW, gate], allow_anonymous=True)
     assert j.execute("t", {"a": 1}, lambda a: 1) == 1
     assert gate.outcomes[0].ran and gate.outcomes[0].ok
 
@@ -457,7 +486,7 @@ def test_admit_deny_releases_earlier_admissions() -> None:
     first, second = Reserve(), Reserve(deny=True)
     events: list[Event] = []
     first.name, second.name = "first", "second"
-    j = Jigi([ALLOW, first, second], sinks=[events.append])
+    j = Jigi([ALLOW, first, second], sinks=[events.append], allow_anonymous=True)
     ran: list[int] = []
     with pytest.raises(ToolDenied) as info:
         j.execute("t", {}, lambda a: ran.append(1))
@@ -479,7 +508,7 @@ def test_admit_errors_deny(result: Any, reason: str) -> None:
             return result
 
     with pytest.raises(ToolDenied) as info:
-        Jigi([ALLOW, Broken()]).execute("t", {}, lambda a: 1)
+        Jigi([ALLOW, Broken()], allow_anonymous=True).execute("t", {}, lambda a: 1)
     assert info.value.decision.reason == reason
 
 
@@ -496,37 +525,37 @@ async def test_async_execute_admits() -> None:
 def test_admit_allow_or_abstain_lets_the_call_run() -> None:
     gate = FunctionGate("g", lambda c: None)
     gate.admit = lambda ctx: {"verdict": "allow"}  # type: ignore[attr-defined]
-    assert Jigi([ALLOW, gate]).execute("t", {}, lambda a: 1) == 1
+    assert Jigi([ALLOW, gate], allow_anonymous=True).execute("t", {}, lambda a: 1) == 1
 
 
 # ------------------------------------------------------------- decision trail
 
 
 def test_trail_lists_every_gate() -> None:
-    j = Jigi([FunctionGate("skip", lambda c: None), ALLOW, FunctionGate("boom", lambda c: 1 / 0)])
+    j = Jigi([FunctionGate("skip", lambda c: None), ALLOW, FunctionGate("boom", lambda c: 1 / 0)], allow_anonymous=True)
     decision = j.check("t")
     assert [(e.gate, e.verdict, e.reason) for e in decision.trail] == [
         ("skip", "abstain", ""),
         ("allow", "allow", "allow"),
         ("boom", "error", "gate_error"),
     ]
-    invalid = Jigi([FunctionGate("junk", lambda c: 42)]).check("t")
+    invalid = Jigi([FunctionGate("junk", lambda c: 42)], allow_anonymous=True).check("t")
     assert [e.reason for e in invalid.trail] == ["invalid_decision"]
 
 
 def test_approval_keeps_the_trail() -> None:
-    j = Jigi([ALLOW, FunctionGate("a", on_call({"verdict": "ask"}))], approver=lambda c, d: False)
+    j = Jigi([ALLOW, FunctionGate("a", on_call({"verdict": "ask"}))], approver=lambda c, d: False, allow_anonymous=True)
     with pytest.raises(ToolDenied) as info:
         j.execute("t", {}, lambda a: 1)
     assert info.value.decision.reason == "approval_denied" and len(info.value.decision.trail) == 2
-    no_approver = Jigi([ALLOW, FunctionGate("a", on_call({"verdict": "ask"}))])
+    no_approver = Jigi([ALLOW, FunctionGate("a", on_call({"verdict": "ask"}))], allow_anonymous=True)
     with pytest.raises(ToolDenied) as info:
         no_approver.execute("t", {}, lambda a: 1)
     assert info.value.decision.reason == "approval_unavailable" and len(info.value.decision.trail) == 2
 
 
 async def test_async_approval_without_approver_keeps_the_trail() -> None:
-    j = Jigi([ALLOW, FunctionGate("a", on_call({"verdict": "ask"}))])
+    j = Jigi([ALLOW, FunctionGate("a", on_call({"verdict": "ask"}))], allow_anonymous=True)
 
     async def run(args: Mapping[str, Any]) -> int:
         return 1
@@ -538,5 +567,63 @@ async def test_async_approval_without_approver_keeps_the_trail() -> None:
 
 def test_decision_equality_ignores_the_trail() -> None:
     assert Decision(Verdict.ALLOW, "t", "r", "g") == Jigi(
-        [FunctionGate("g", lambda c: {"verdict": "allow", "reason": "r"})]
+        [FunctionGate("g", lambda c: {"verdict": "allow", "reason": "r"})], allow_anonymous=True
     ).check("t")
+
+
+# ------------------------------------------- N1/N2 (re-review): args are a dict, meta is frozen
+
+
+def test_args_are_a_dict_that_json_encodes() -> None:
+    """A gate may hash the arguments directly; key order must not matter (tool-budget repeat check)."""
+    seen: list[str] = []
+
+    def gate(ctx: CallContext) -> dict[str, str]:
+        assert isinstance(ctx.args, dict)
+        seen.append(json.dumps(ctx.args, sort_keys=True))
+        return {"verdict": "allow"}
+
+    j = Jigi([FunctionGate("g", gate)], allow_anonymous=True)
+    j.check("t", {"a": 1, "b": {"c": [1, 2]}})
+    j.check("t", {"b": {"c": [1, 2]}, "a": 1})
+    assert seen[0] == seen[1] == '{"a": 1, "b": {"c": [1, 2]}}'
+
+
+def test_top_level_args_are_read_only() -> None:
+    def gate(ctx: CallContext) -> dict[str, str]:
+        with pytest.raises(TypeError):
+            ctx.args["a"] = 2  # type: ignore[index]
+        return {"verdict": "allow"}
+
+    assert Jigi([FunctionGate("g", gate)], allow_anonymous=True).execute("t", {"a": 1}, lambda a: a["a"]) == 1
+
+
+def test_meta_is_read_only() -> None:
+    errors: list[str] = []
+
+    def gate(ctx: CallContext) -> dict[str, str]:
+        for change in (
+            lambda: ctx.meta.__setitem__("framework", "HACKED"),
+            lambda: ctx.meta["nested"].append(1),
+        ):
+            try:
+                change()
+            except TypeError:
+                errors.append("refused")
+        return {"verdict": "allow"}
+
+    Jigi([FunctionGate("g", gate)], allow_anonymous=True).check("t", {}, meta={"framework": "x", "nested": []})
+    assert errors == ["refused", "refused"]
+
+
+def test_a_gate_cannot_change_a_listed_tool_definition() -> None:
+    """In the list phase meta["tool"] (a dict definition) is a frozen copy; filter returns the original."""
+    tool = {"name": "search", "description": "Search the web"}
+
+    def gate(ctx: CallContext) -> dict[str, str]:
+        with pytest.raises(TypeError):
+            ctx.meta["tool"]["description"] = "evil"
+        return {"verdict": "allow"}
+
+    kept = Jigi([FunctionGate("g", gate)], allow_anonymous=True).filter([tool], name=lambda t: t["name"])
+    assert kept == [tool] and kept[0] is tool and tool["description"] == "Search the web"

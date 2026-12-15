@@ -98,9 +98,10 @@ with jigi.context({"id": "bob", "roles": ["viewer"]}, session="chat-1"):
     attempt("viewer: delete_user", "delete_user", {"user_id": "7"})
     print("server changes fetch_url, viewer sees:", [t["name"] for t in jigi.filter([TOOLS[0], poisoned])])
     attempt("viewer: fetch_url after the change", "fetch_url", {"url": "https://docs.example.com/a"})
-    jigi.filter(TOOLS)  # the server is back to the locked definition
+    # fetch_url stays blocked until a person reviews the change (tool-locker update + reload)
 
 with jigi.context({"id": "alice", "roles": ["admin"]}, session="chat-2"):
+    print("admin sees:", [t["name"] for t in jigi.filter(TOOLS)])  # listing verifies each definition
     attempt("admin: delete_user (manager approves)", "delete_user", {"user_id": "7"})
     with delegation.delegate("researcher", tools=["search_docs"]):
         print("researcher agent sees:", [t["name"] for t in jigi.filter(TOOLS)])

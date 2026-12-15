@@ -118,7 +118,7 @@ async def test_async_context_from_and_protect_inside_tool() -> None:
 
 async def test_tool_errors_are_recorded() -> None:
     events: list[Event] = []
-    jigi = Jigi([FunctionGate("all", lambda c: {"verdict": "allow"})], sinks=[events.append])
+    jigi = Jigi([FunctionGate("all", lambda c: {"verdict": "allow"})], sinks=[events.append], allow_anonymous=True)
     mcp = FastMCP("t")
     mcp.add_middleware(JigiMiddleware(jigi, context_from=lambda _: None))
 
@@ -141,6 +141,7 @@ def test_requires_a_jigi() -> None:
 class _Message:
     def __init__(self, name: str) -> None:
         self.name = name
+        self.meta: Any = None
 
 
 class _Ctx:
@@ -153,12 +154,12 @@ class _Server:
     def __init__(self, by_name: Any = None, by_hash: Any = None, error: bool = False) -> None:
         self.by_name, self.by_hash, self.error = by_name, by_hash, error
 
-    async def get_tool(self, name: str) -> Any:
+    async def get_tool(self, name: str, version: Any = None) -> Any:
         if self.error:
             raise RuntimeError
         return self.by_name
 
-    async def get_tool_by_hash(self, digest: str, local: str) -> Any:
+    async def get_tool_by_hash(self, digest: str, local: str, version: Any = None) -> Any:
         return self.by_hash
 
 
@@ -181,7 +182,10 @@ async def test_canonical_name() -> None:
 
 async def test_body_denial_is_not_reported_as_this_calls_denial() -> None:
     effects: list[str] = []
-    jigi = Jigi([FunctionGate("rule", lambda c: {"verdict": "deny"} if c.tool == "inner" else {"verdict": "allow"})])
+    jigi = Jigi(
+        [FunctionGate("rule", lambda c: {"verdict": "deny"} if c.tool == "inner" else {"verdict": "allow"})],
+        allow_anonymous=True,
+    )
     mcp = FastMCP("t")
     mcp.add_middleware(JigiMiddleware(jigi, context_from=lambda _: None))
 
@@ -216,3 +220,22 @@ async def test_failed_lookup_is_denied() -> None:
     async with Client(mcp) as client:
         result = await client.call_tool("ping", {}, raise_on_error=False)
     assert result.is_error and result.content[0].text == DEFAULT_DENY_MESSAGE  # type: ignore[union-attr]
+
+
+async def test_call_phase_gets_the_tool_object() -> None:
+    seen: list[object] = []
+    jigi = Jigi(
+        [FunctionGate("look", lambda c: seen.append((c.phase, c.meta.get("tool"))) or {"verdict": "allow"})],
+        allow_anonymous=True,
+    )
+    mcp = FastMCP("t")
+    mcp.add_middleware(JigiMiddleware(jigi, context_from=lambda _: None))
+
+    @mcp.tool
+    def ping() -> str:
+        return "pong"
+
+    async with Client(mcp) as client:
+        assert (await client.call_tool("ping", {})).data == "pong"
+    calls = [tool for phase, tool in seen if phase == "call"]  # type: ignore[misc]
+    assert len(calls) == 1 and isinstance(calls[0], dict) and calls[0]["name"] == "ping"  # the MCP wire form

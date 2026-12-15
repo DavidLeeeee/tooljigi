@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-import warnings
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tooljigi import CallContext, FunctionGate, Principal
+from tooljigi import CallContext, FunctionGate, Jigi, Principal
 from tooljigi.chain import combine, gate_ref
 
 SPEC = json.loads((Path(__file__).parents[2] / "spec" / "conformance.json").read_text())
@@ -36,12 +35,16 @@ def _answer(entry: Any) -> Any:
 
 @pytest.mark.parametrize("case", SPEC["cases"], ids=[c["name"] for c in SPEC["cases"]])
 def test_conformance(case: dict[str, Any]) -> None:
-    gates = [gate_ref(_gate(i, e)) for i, e in enumerate(case["gates"])]
-    ctx = CallContext(tool="t", args=None, principal=Principal(), phase=case["phase"])
-    if case["args"] is not None:
-        ctx = ctx.with_args(case["args"])
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)  # the 'allowed' form is still part of spec v1
+    if "principal" in case:
+        jigi = Jigi(
+            [_gate(i, e) for i, e in enumerate(case["gates"])], allow_anonymous=case.get("allow_anonymous", False)
+        )
+        decision = jigi.check("t", case["args"], principal=case["principal"], phase=case["phase"])
+    else:
+        gates = [gate_ref(_gate(i, e)) for i, e in enumerate(case["gates"])]
+        ctx = CallContext(tool="t", args=None, principal=Principal(), phase=case["phase"])
+        if case["args"] is not None:
+            ctx = ctx.with_args(case["args"])
         decision = combine(gates, ctx)
     expect = case["expect"]
     assert decision.verdict.value == expect["verdict"]
@@ -58,8 +61,8 @@ def test_conformance(case: dict[str, Any]) -> None:
 
 
 def test_spec_version() -> None:
-    assert SPEC["version"] == 1
-    assert SPEC["revision"] == 2
+    assert SPEC["version"] == "1.0"
+    assert "revision" not in SPEC
 
 
 NAMES = json.loads((Path(__file__).parents[2] / "spec" / "names.json").read_text(encoding="utf-8"))
