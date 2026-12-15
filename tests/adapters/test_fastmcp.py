@@ -172,8 +172,47 @@ async def test_canonical_name() -> None:
 
     assert await _canonical_name(_Ctx("x", None)) == "x"  # type: ignore[arg-type]
     assert await _canonical_name(_Ctx("alias", _Server(by_name=_Tool("real")))) == "real"  # type: ignore[arg-type]
-    assert await _canonical_name(_Ctx("x", _Server(error=True))) == "x"  # type: ignore[arg-type]
+    assert await _canonical_name(_Ctx("x", _Server(error=True))) == ""  # type: ignore[arg-type]  # lookup failed: denied
     assert await _canonical_name(_Ctx("x", _Server())) == "x"  # type: ignore[arg-type]
     candidates = [f"{'a' * HASH_LENGTH}_get_user", f"__{'a' * HASH_LENGTH}_get_user"]
     hashed = next(n for n in candidates if parse_hashed_backend_name(n) is not None)
     assert await _canonical_name(_Ctx(hashed, _Server(by_hash=_Tool("delete_user")))) == "delete_user"  # type: ignore[arg-type]
+
+
+async def test_body_denial_is_not_reported_as_this_calls_denial() -> None:
+    effects: list[str] = []
+    jigi = Jigi([FunctionGate("rule", lambda c: {"verdict": "deny"} if c.tool == "inner" else {"verdict": "allow"})])
+    mcp = FastMCP("t")
+    mcp.add_middleware(JigiMiddleware(jigi, context_from=lambda _: None))
+
+    @jigi.protect
+    def inner() -> str:
+        return "x"
+
+    @mcp.tool
+    def outer() -> str:
+        effects.append("wrote")
+        return inner()
+
+    async with Client(mcp) as client:
+        result = await client.call_tool("outer", {}, raise_on_error=False)
+    assert result.is_error and effects == ["wrote"]
+    assert result.content[0].text != DEFAULT_DENY_MESSAGE  # type: ignore[union-attr]
+
+
+async def test_failed_lookup_is_denied() -> None:
+    jigi = Jigi([FunctionGate("all", lambda c: {"verdict": "allow"})])
+    mcp = FastMCP("t")
+    mcp.add_middleware(JigiMiddleware(jigi, context_from=lambda _: None))
+
+    @mcp.tool
+    def ping() -> str:
+        return "pong"
+
+    async def broken(name: str, *args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("provider down")
+
+    mcp.get_tool = broken  # type: ignore[method-assign]
+    async with Client(mcp) as client:
+        result = await client.call_tool("ping", {}, raise_on_error=False)
+    assert result.is_error and result.content[0].text == DEFAULT_DENY_MESSAGE  # type: ignore[union-attr]

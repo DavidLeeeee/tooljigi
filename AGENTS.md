@@ -21,6 +21,9 @@ Guidance for AI coding assistants working **on** or **with** tooljigi.
 - No runtime dependencies in `src/tooljigi` outside `adapters/`. Never import a gate package (tool-rbac,
   tool-logger, ...) from tooljigi.
 - Every failure path must deny. Add a test for it.
+- Invariants with property tests (`tests/unit/test_invariants.py`): a valid name reaches gates unchanged; the tool
+  runs with exactly the arguments the gates last saw; the approver sees exactly what runs. Keep them green.
+- Tool-name rules are shared with tool-rbac through `spec/names.json`; change both packages together.
 - Changes to combining rules or the gate contract must update `spec/decision-spec.md` and
   `spec/conformance.json` together.
 - Before finishing: `uv run pytest` (100% coverage), `uv run ruff check src tests examples`, `uv run mypy`.

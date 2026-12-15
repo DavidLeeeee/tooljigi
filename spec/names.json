@@ -1,0 +1,88 @@
+{
+  "description": "Tool names and name patterns shared by every package of the family (tooljigi, tool-rbac, ...). A valid name is 1-256 characters of A-Z a-z 0-9 _ . : / -; matching is exact and case-sensitive; the only wildcards are * (any run of name characters) and ? (one name character). Packages copy this file into their tests so the rule cannot drift between them.",
+  "valid": [
+    "a",
+    "get_user",
+    "server__namespace__tool",
+    "fs/read",
+    "mcp:github.create-issue",
+    "A.B:C/D-E_F",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "../etc"
+  ],
+  "invalid": [
+    "",
+    "get user",
+    "get-user\n",
+    "get_usér",
+    "ｇet_user",
+    "tool*",
+    "tool?",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "a​b",
+    "tab\tname"
+  ],
+  "patterns": [
+    {
+      "pattern": "get_*",
+      "matches": [
+        "get_",
+        "get_user",
+        "get_user.v2"
+      ],
+      "rejects": [
+        "Get_user",
+        "forget_user",
+        "get"
+      ]
+    },
+    {
+      "pattern": "*",
+      "matches": [
+        "a",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "rejects": []
+    },
+    {
+      "pattern": "tool_?",
+      "matches": [
+        "tool_a",
+        "tool_1"
+      ],
+      "rejects": [
+        "tool_",
+        "tool_ab"
+      ]
+    },
+    {
+      "pattern": "export_*",
+      "matches": [
+        "export_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "rejects": [
+        "Export_x"
+      ]
+    },
+    {
+      "pattern": "exact",
+      "matches": [
+        "exact"
+      ],
+      "rejects": [
+        "Exact",
+        "exact_",
+        "exac"
+      ]
+    }
+  ],
+  "invalid_patterns": [
+    "",
+    "get user",
+    "[abc]",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "a​*"
+  ]
+}

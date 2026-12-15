@@ -1,32 +1,31 @@
-"""tooljigi + tool-rbac 1.0 (pip install "tooljigi[rbac]").
+"""tooljigi + tool-rbac (pip install "tooljigi[rbac]").
 
-tool-rbac's Decision already follows the connection contract (it has a boolean
-``allowed``), so a one-line FunctionGate is enough. Later tool-rbac releases
-ship an RBACGate that does the same.
+RBACGate reads the [rbac] section (the same format as tool-rbac.toml) and takes
+the caller's roles from tooljigi's principal.
 
 Run: python examples/with_tool_rbac.py
 """
 
 from __future__ import annotations
 
-from tool_rbac import ToolGuard
+from tool_rbac import RBACGate
 
-from tooljigi import FunctionGate, Jigi, ToolDenied
+from tooljigi import Jigi, ToolDenied
 
-guard = ToolGuard.from_dict(
+jigi = Jigi.from_dict(
     {
         "version": 1,
-        "tools": ["get_user", "query_db", "delete_user"],
-        "roles": {
-            "viewer": {"allow": ["get_user"]},
-            "admin": {"allow": ["*"], "deny": ["delete_user"]},
+        "rbac": {
+            "tools": ["get_user", "query_db", "delete_user"],
+            "roles": {
+                "viewer": {"allow": ["get_user"]},
+                "admin": {"allow": ["*"], "deny": ["delete_user"]},
+            },
         },
     },
-    resolve_roles=lambda roles: roles,
+    gates=[RBACGate],
+    principal=lambda user: {"id": user["name"], "roles": user["roles"]},
 )
-
-rbac = FunctionGate("rbac", lambda ctx: guard.check(ctx.tool, roles=list(ctx.principal.roles) if ctx.principal else []))
-jigi = Jigi([rbac], principal=lambda user: {"id": user["name"], "roles": user["roles"]})
 
 
 @jigi.protect

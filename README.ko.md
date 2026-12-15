@@ -7,7 +7,9 @@
 pip install tooljigi                  # 코어: 표준 라이브러리만
 pip install "tooljigi[fastmcp]"       # + FastMCP 미들웨어
 pip install "tooljigi[langchain]"     # + LangChain create_agent 미들웨어
-pip install tooljigi tool-rbac        # 게이트는 각자 별도 패키지로 설치
+pip install "tooljigi[rbac,logger]"   # 게이트 추가: rbac logger budget approve locker args identity delegate
+pip install "tooljigi[secure]"        # 추천 조합: rbac + logger + locker + args
+pip install "tooljigi[all]"           # 패밀리 전체
 ```
 
 ## 필요한 것만 골라 쓰기
@@ -84,8 +86,9 @@ allow = ["search_docs", "get_*"]
 - **아무도 읽지 않는 섹션은 오류입니다.** `[rbca]` 같은 오타는 앱 시작 단계에서 잡힙니다. 등록하지 않는 게이트의 섹션은 지우세요.
 - **경로:** `kill_switch_file`은 `tooljigi.toml` 기준이고, 게이트 섹션의 경로(`[logger] path`, `[locker] lockfile`, `[identity] known_agents`, `[rbac] policy`)는 실행 폴더 기준입니다.
 - **처음 실행 전:** `tool-locker lock tools.json`으로 lockfile을 만들고, `agent-card-verify add 이름 URL --tools "접두어_*"`로 서버를 고정합니다.
-- **승인:** `ApprovalGate`는 tool-budget이 한도 근처에서 낸 ask까지 모든 `ask`를 처리합니다. 승인자가 없으면 `ask`는 거부됩니다.
-- **버전:** `RBACGate`는 tool-rbac 1.1 이상, tool-locker와 tool-approve 연동은 tooljigi 0.2 이상이 필요합니다.
+- **승인:** `ApprovalGate`는 tool-budget이 한도 근처에서 낸 ask까지 모든 `ask`를 처리합니다. 승인자가 없으면 `ask`는 거부됩니다. `ask`만으로는 실행 권한이 생기지 않습니다. 어떤 게이트(예: `RBACGate`)가 허용해야 합니다.
+- **버전:** `RBACGate`는 tool-rbac 1.1 이상, tool-locker와 tool-approve 연동은 tooljigi 0.2 이상이 필요합니다. tooljigi 0.3에서는 tool-budget 0.2 이상이 호출을 원자적으로 세고(동시 호출로 한도를 넘지 않음), tool-logger 0.2 이상이 판정 근거(trail)를 기록하며 `include_result = true`일 때만 도구 결과를 받습니다.
+- **킬 스위치:** `kill_switch_file`과 `kill_switch_env`는 항상 둘 다 확인합니다. 어느 한쪽이라도 멈추라고 하면 멈춥니다.
 
 ## 세 지점에서 통제
 
@@ -95,7 +98,16 @@ allow = ["search_docs", "get_*"]
 
 ## 판정 규칙
 
-각 게이트는 `allow`(허용), `deny`(거부), `ask`(승인 필요), `modify`(인자를 바꿔 실행) 중 하나를 내거나 의견을 내지 않습니다. **deny > ask > modify > allow**이고, **아무도 allow하지 않으면 거부**입니다. 게이트 오류, 호출자 정보 없음, 승인자 없는 ask는 모두 거부로 처리합니다.
+각 게이트는 `allow`(허용), `deny`(거부), `ask`(승인 필요), `modify`(인자를 바꿔 실행) 중 하나를 내거나 의견을 내지 않습니다.
+
+- **deny > ask > modify > allow**입니다. 호출에는 `allow`(또는 `modify`)가 최소 하나 있어야 합니다. **`ask`만 있으면 거부**됩니다. `ask`는 허용된 호출에 "사람 승인"이라는 조건을 붙일 뿐, 권한을 주지 않습니다.
+- **`modify`가 나오면 모든 게이트가 최종 인자로 한 번 더 검사합니다.** 앞에서 통과시킨 게이트도 실제로 실행될 인자를 다시 봅니다. 재검사에서 인자를 또 바꾸면 거부(`modify_unstable`)입니다. 승인자와 도구는 정확히 최종 인자를 받고, 게이트가 지운 인자는 사라집니다(`@protect`에서는 매개변수 기본값으로 돌아갑니다).
+- 게이트 오류, 호출자 정보 없음, 승인자 없는 ask는 모두 거부로 처리합니다.
+- 게이트는 호출 정보를 중첩된 값까지 읽기 전용으로 받습니다. 도구는 수정 가능한 자기 복사본을 받습니다.
+- 모든 판정에는 각 게이트의 답이 순서대로 담긴 `trail`이 붙습니다. 감사 로그에서 호출이 *왜* 실행됐는지 볼 수 있습니다.
+- 도구 **안에서** 난 오류(중첩된 보호 호출의 거부 포함)는 그 도구의 오류로 보고합니다. 도구는 이미 실행됐으므로 "이 호출은 거부됨"으로 바꾸지 않습니다.
+- sink는 `receives_results = True`일 때만 도구 결과를 받습니다(결과에 비밀 정보가 있을 수 있음). `filter()`는 숨긴 도구만 sink에 알립니다(`list_events="all"`/`"none"`으로 변경).
+- 게이트는 선택적으로 `admit(ctx)`를 가질 수 있습니다. 허용된 호출이 실행되기 직전에 한 번 불리며, 여기서 예약(예: 예산 차감)하고 필요하면 거부합니다. `check`는 아무것도 바꾸면 안 됩니다.
 
 ## 하지 않는 것
 

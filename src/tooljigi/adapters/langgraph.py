@@ -28,7 +28,6 @@ try:
 except ImportError as exc:  # pragma: no cover - exercised only without langgraph
     raise ImportError("tooljigi.adapters.langgraph requires LangGraph: pip install 'tooljigi[langgraph]'") from exc
 
-from tooljigi.errors import ToolDenied
 from tooljigi.jigi import Jigi
 
 __all__ = ["awrap_tool_call", "tool_node_kwargs", "wrap_tool_call"]
@@ -44,13 +43,15 @@ def _denied(jigi: Jigi, request: ToolCallRequest) -> ToolMessage:
     )
 
 
-def _parts(request: ToolCallRequest) -> tuple[str, dict[str, Any]]:
+def _parts(request: ToolCallRequest) -> tuple[str, Any]:
+    """Name and arguments exactly as the model sent them: arguments that are not a mapping are
+    passed on as they are, so tooljigi denies them (``invalid_args``) instead of checking ``{}``."""
     call = request.tool_call
     args = call.get("args")
-    return call.get("name"), dict(args) if isinstance(args, Mapping) else {}
+    return call.get("name"), dict(args) if isinstance(args, Mapping) else args
 
 
-def _with_args(request: ToolCallRequest, args: dict[str, Any], final: Mapping[str, Any]) -> ToolCallRequest:
+def _with_args(request: ToolCallRequest, args: Any, final: Mapping[str, Any]) -> ToolCallRequest:
     if dict(final) == args:
         return request
     return request.override(tool_call={**request.tool_call, "args": dict(final)})
@@ -71,10 +72,13 @@ def wrap_tool_call(
         name, args = _parts(request)
 
         def run() -> Any:
-            try:
-                return jigi.execute(name, args, lambda final: execute(_with_args(request, args, final)), meta=META)
-            except ToolDenied:
-                return _denied(jigi, request)
+            return jigi.execute(
+                name,
+                args,
+                lambda final: execute(_with_args(request, args, final)),
+                meta=META,
+                denied=lambda _: _denied(jigi, request),
+            )
 
         if context_from is None:
             return run()
@@ -93,12 +97,13 @@ def awrap_tool_call(
         name, args = _parts(request)
 
         async def run() -> Any:
-            try:
-                return await jigi.aexecute(
-                    name, args, lambda final: execute(_with_args(request, args, final)), meta=META
-                )
-            except ToolDenied:
-                return _denied(jigi, request)
+            return await jigi.aexecute(
+                name,
+                args,
+                lambda final: execute(_with_args(request, args, final)),
+                meta=META,
+                denied=lambda _: _denied(jigi, request),
+            )
 
         if context_from is None:
             return await run()

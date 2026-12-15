@@ -345,11 +345,12 @@ def test_approver_errors_deny(caplog: pytest.LogCaptureFixture) -> None:
     async def async_answer(ctx: CallContext, d: Decision) -> bool:
         return True
 
-    for approver in (boom, async_answer):
+    for approver, reason in ((boom, "approval_error"), (async_answer, "approval_needs_async")):
         j = Jigi([ALLOW, ASK], approver=approver)
         with caplog.at_level(logging.ERROR, logger="tooljigi"), pytest.raises(ToolDenied) as info:
             j.execute("t", {}, lambda a: None)
-        assert info.value.decision.reason == "approval_error"
+        assert info.value.decision.reason == reason
+    assert "make the tool async" in caplog.text
 
 
 async def test_async_approver() -> None:
@@ -490,10 +491,12 @@ def test_tool_rbac_decisions_plug_in_directly() -> None:
     )
     j = Jigi([rbac])
     with j.context("viewer"):
-        assert j.check("get_user").allowed
-        assert j.check("query_db").reason == "no_rule"
-    with j.context("admin"):
-        assert j.check("drop_db").reason == "denied_by_rule"
+        with pytest.warns(DeprecationWarning, match="only 'allowed'"):
+            viewer = (j.check("get_user"), j.check("query_db"))
+        assert viewer[0].allowed and viewer[1].reason == "no_rule"
+    with j.context("admin"), pytest.warns(DeprecationWarning, match="only 'allowed'"):
+        admin = j.check("drop_db")
+    assert admin.reason == "denied_by_rule"
 
 
 class _NonCoroutineAwaitable:
@@ -506,7 +509,7 @@ def test_mapping_config_and_non_coroutine_awaitables() -> None:
     j = Jigi([ALLOW, ASK], config={"version": 1}, approver=lambda c, d: _NonCoroutineAwaitable())
     with pytest.raises(ToolDenied) as info:
         j.execute("t", {}, lambda a: None)
-    assert info.value.decision.reason == "approval_error"
+    assert info.value.decision.reason == "approval_needs_async"
     k = Jigi([ALLOW], principal=lambda _: _NonCoroutineAwaitable())
     with k.context("x"):
         assert k.check("t").reason == "principal_error"

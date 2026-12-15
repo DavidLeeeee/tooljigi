@@ -25,7 +25,8 @@ def _patterns(items: Iterable[str]) -> tuple[Pattern, ...] | None:
 class KillSwitch:
     """Stop tools immediately, without a restart.
 
-    Active while the file exists or the environment variable is set:
+    Active while the file exists or the environment variable is set (both are
+    checked every time; a tool stopped by either one is stopped):
 
     * file: empty means *every* tool; otherwise one tool name or pattern per
       line (``#`` starts a comment).
@@ -43,31 +44,45 @@ class KillSwitch:
         self._file = os.fspath(file) if file is not None else None
         self._env = env
 
+    def _from_env(self) -> tuple[Pattern, ...] | None:
+        if not self._env:
+            return None
+        value = os.environ.get(self._env, "").strip()
+        if not value:
+            return None
+        if value.lower() in _ON:
+            return ()
+        return _patterns(part.strip() for part in value.split(",") if part.strip()) or ()
+
+    def _from_file(self) -> tuple[Pattern, ...] | None:
+        if not self._file:
+            return None
+        try:
+            with open(self._file, "rb") as handle:
+                raw = handle.read(_MAX_SWITCH_BYTES)
+        except FileNotFoundError:
+            return None
+        except OSError:
+            return ()
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return ()
+        lines = [line.split("#", 1)[0].strip() for line in text.splitlines()]
+        return _patterns(line for line in lines if line) or ()
+
     def _stopped(self) -> tuple[Pattern, ...] | None:
-        """``None``: switch off. ``()``: every tool. Otherwise: the stopped patterns."""
-        if self._env:
-            value = os.environ.get(self._env, "").strip()
-            if value:
-                if value.lower() in _ON:
-                    return ()
-                patterns = _patterns(part.strip() for part in value.split(",") if part.strip())
-                return patterns or ()
-        if self._file:
-            try:
-                with open(self._file, "rb") as handle:
-                    raw = handle.read(_MAX_SWITCH_BYTES)
-            except FileNotFoundError:
-                return None
-            except OSError:
-                return ()
-            try:
-                text = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                return ()
-            lines = [line.split("#", 1)[0].strip() for line in text.splitlines()]
-            patterns = _patterns(line for line in lines if line)
-            return patterns or ()
-        return None
+        """``None``: switch off. ``()``: every tool. Otherwise: the stopped patterns.
+
+        The variable and the file are both read and their stops are added
+        together, so setting one never hides the other.
+        """
+        signals = [found for found in (self._from_env(), self._from_file()) if found is not None]
+        if not signals:
+            return None
+        if any(not found for found in signals):
+            return ()
+        return tuple(pattern for found in signals for pattern in found)
 
     def check(self, ctx: CallContext) -> Decision | None:
         stopped = self._stopped()

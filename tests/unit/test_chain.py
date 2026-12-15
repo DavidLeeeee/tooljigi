@@ -37,9 +37,11 @@ def test_to_decision_forms() -> None:
     assert d == Decision(Verdict.DENY, "t", "x", "g")
     assert to_decision(VerdictObj(V.OK), gate="g", tool="t").verdict is Verdict.ALLOW  # type: ignore[union-attr]
     assert to_decision(VerdictObj(Verdict.ASK, "why"), gate="g", tool="t").reason == "why"  # type: ignore[union-attr]
-    rbac_like = to_decision(AllowedObj(False, Reason.NO_RULE), gate="rbac", tool="t")
+    with pytest.warns(DeprecationWarning, match="only 'allowed'"):
+        rbac_like = to_decision(AllowedObj(False, Reason.NO_RULE), gate="rbac", tool="t")
     assert rbac_like == Decision(Verdict.DENY, "t", "no_rule", "rbac")
-    assert to_decision(AllowedObj(True), gate="g", tool="t").reason == "allow"  # type: ignore[union-attr]
+    with pytest.warns(DeprecationWarning, match="only 'allowed'"):
+        assert to_decision(AllowedObj(True), gate="g", tool="t").reason == "allow"  # type: ignore[union-attr]
     native = Decision(Verdict.ALLOW, "other", "r", "")
     assert to_decision(native, gate="g", tool="t") == Decision(Verdict.ALLOW, "t", "r", "g")
     long = to_decision({"verdict": "deny", "reason": "x" * 500}, gate="g", tool="t")

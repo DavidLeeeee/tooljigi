@@ -1,24 +1,555 @@
 {
   "spec": "tool-call-decision",
   "version": 1,
-  "description": "Each case runs the listed gate results in order for one call and states the combined result. A gate entry is null (abstain), a decision object, {\"raise\": true} (check raises) or {\"raw\": <value>} (check returns exactly this value). 'expect.args' is present only when the final arguments must equal it.",
+  "description": "Each case runs the listed gate results in order for one call and states the combined result. A gate entry is null (abstain), a decision object, {\"raise\": true} (check raises), {\"raw\": <value>} (check returns exactly this value) or {\"when_args\": {...}, \"then\": <entry>, \"else\": <entry>} (the gate answers 'then' when the arguments it sees equal 'when_args', otherwise 'else'). 'expect.args' is present only when the final arguments must equal it; 'expect.trail' lists the verdict of every gate answer in order, including the second pass after a modify. Revision 2 (tooljigi 0.3): ask alone is denied, and after a modify every gate runs again on the final arguments.",
   "cases": [
-    {"name": "no gates", "phase": "call", "args": {}, "gates": [], "expect": {"verdict": "deny", "reason": "no_gate_allowed"}},
-    {"name": "all abstain", "phase": "call", "args": {}, "gates": [null, null], "expect": {"verdict": "deny", "reason": "no_gate_allowed"}},
-    {"name": "single allow", "phase": "call", "args": {}, "gates": [{"verdict": "allow", "reason": "ok"}], "expect": {"verdict": "allow", "reason": "ok", "gate": 0}},
-    {"name": "deny beats allow", "phase": "call", "args": {}, "gates": [{"verdict": "allow"}, {"verdict": "deny", "reason": "no"}], "expect": {"verdict": "deny", "reason": "no", "gate": 1}},
-    {"name": "deny stops the chain", "phase": "call", "args": {}, "gates": [{"verdict": "deny", "reason": "first"}, {"raise": true}], "expect": {"verdict": "deny", "reason": "first", "gate": 0}},
-    {"name": "ask beats allow", "phase": "call", "args": {}, "gates": [{"verdict": "allow"}, {"verdict": "ask", "reason": "risky"}], "expect": {"verdict": "ask", "reason": "risky", "gate": 1}},
-    {"name": "deny beats ask", "phase": "call", "args": {}, "gates": [{"verdict": "ask"}, {"verdict": "deny", "reason": "no"}], "expect": {"verdict": "deny", "reason": "no", "gate": 1}},
-    {"name": "modify beats allow and passes args on", "phase": "call", "args": {"limit": 50}, "gates": [{"verdict": "allow"}, {"verdict": "modify", "reason": "cap", "args": {"limit": 5}}], "expect": {"verdict": "modify", "reason": "cap", "gate": 1, "args": {"limit": 5}}},
-    {"name": "ask after modify keeps the new args", "phase": "call", "args": {"limit": 50}, "gates": [{"verdict": "modify", "args": {"limit": 5}}, {"verdict": "ask", "reason": "risky"}], "expect": {"verdict": "ask", "gate": 1, "args": {"limit": 5}}},
-    {"name": "first of equal precedence wins", "phase": "call", "args": {}, "gates": [{"verdict": "allow", "reason": "a"}, {"verdict": "allow", "reason": "b"}], "expect": {"verdict": "allow", "reason": "a", "gate": 0}},
-    {"name": "modify is allow while listing", "phase": "list", "args": null, "gates": [{"verdict": "modify", "args": {"x": 1}}], "expect": {"verdict": "allow", "gate": 0}},
-    {"name": "raising gate denies", "phase": "call", "args": {}, "gates": [{"verdict": "allow"}, {"raise": true}], "expect": {"verdict": "deny", "reason": "gate_error", "gate": 1}},
-    {"name": "unknown verdict denies", "phase": "call", "args": {}, "gates": [{"raw": {"verdict": "maybe"}}], "expect": {"verdict": "deny", "reason": "invalid_decision", "gate": 0}},
-    {"name": "non-decision value denies", "phase": "call", "args": {}, "gates": [{"raw": 42}], "expect": {"verdict": "deny", "reason": "invalid_decision", "gate": 0}},
-    {"name": "modify without args denies", "phase": "call", "args": {}, "gates": [{"raw": {"verdict": "modify"}}], "expect": {"verdict": "deny", "reason": "invalid_decision", "gate": 0}},
-    {"name": "allowed=true is allow", "phase": "call", "args": {}, "gates": [{"raw": {"allowed": true}}], "expect": {"verdict": "allow", "gate": 0}},
-    {"name": "allowed=false is deny", "phase": "call", "args": {}, "gates": [{"raw": {"allowed": false, "reason": "no_rule"}}, {"verdict": "allow"}], "expect": {"verdict": "deny", "reason": "no_rule", "gate": 0}}
-  ]
+    {
+      "name": "no gates",
+      "phase": "call",
+      "args": {},
+      "gates": [],
+      "expect": {
+        "verdict": "deny",
+        "reason": "no_gate_allowed"
+      }
+    },
+    {
+      "name": "all abstain",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        null,
+        null
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "no_gate_allowed"
+      }
+    },
+    {
+      "name": "single allow",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        {
+          "verdict": "allow",
+          "reason": "ok"
+        }
+      ],
+      "expect": {
+        "verdict": "allow",
+        "reason": "ok",
+        "gate": 0
+      }
+    },
+    {
+      "name": "deny beats allow",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        {
+          "verdict": "allow"
+        },
+        {
+          "verdict": "deny",
+          "reason": "no"
+        }
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "no",
+        "gate": 1
+      }
+    },
+    {
+      "name": "deny stops the chain",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        {
+          "verdict": "deny",
+          "reason": "first"
+        },
+        {
+          "raise": true
+        }
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "first",
+        "gate": 0
+      }
+    },
+    {
+      "name": "ask beats allow",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        {
+          "verdict": "allow"
+        },
+        {
+          "verdict": "ask",
+          "reason": "risky"
+        }
+      ],
+      "expect": {
+        "verdict": "ask",
+        "reason": "risky",
+        "gate": 1
+      }
+    },
+    {
+      "name": "deny beats ask",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        {
+          "verdict": "ask"
+        },
+        {
+          "verdict": "deny",
+          "reason": "no"
+        }
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "no",
+        "gate": 1
+      }
+    },
+    {
+      "name": "modify beats allow and passes args on",
+      "phase": "call",
+      "args": {
+        "limit": 50
+      },
+      "gates": [
+        {
+          "verdict": "allow"
+        },
+        {
+          "verdict": "modify",
+          "reason": "cap",
+          "args": {
+            "limit": 5
+          }
+        }
+      ],
+      "expect": {
+        "verdict": "modify",
+        "reason": "cap",
+        "gate": 1,
+        "args": {
+          "limit": 5
+        }
+      }
+    },
+    {
+      "name": "ask after modify keeps the new args",
+      "phase": "call",
+      "args": {
+        "limit": 50
+      },
+      "gates": [
+        {
+          "verdict": "modify",
+          "args": {
+            "limit": 5
+          }
+        },
+        {
+          "verdict": "ask",
+          "reason": "risky"
+        }
+      ],
+      "expect": {
+        "verdict": "ask",
+        "gate": 1,
+        "args": {
+          "limit": 5
+        }
+      }
+    },
+    {
+      "name": "first of equal precedence wins",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        {
+          "verdict": "allow",
+          "reason": "a"
+        },
+        {
+          "verdict": "allow",
+          "reason": "b"
+        }
+      ],
+      "expect": {
+        "verdict": "allow",
+        "reason": "a",
+        "gate": 0
+      }
+    },
+    {
+      "name": "modify is allow while listing",
+      "phase": "list",
+      "args": null,
+      "gates": [
+        {
+          "verdict": "modify",
+          "args": {
+            "x": 1
+          }
+        }
+      ],
+      "expect": {
+        "verdict": "allow",
+        "gate": 0
+      }
+    },
+    {
+      "name": "raising gate denies",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        {
+          "verdict": "allow"
+        },
+        {
+          "raise": true
+        }
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "gate_error",
+        "gate": 1
+      }
+    },
+    {
+      "name": "unknown verdict denies",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        {
+          "raw": {
+            "verdict": "maybe"
+          }
+        }
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "invalid_decision",
+        "gate": 0
+      }
+    },
+    {
+      "name": "non-decision value denies",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        {
+          "raw": 42
+        }
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "invalid_decision",
+        "gate": 0
+      }
+    },
+    {
+      "name": "modify without args denies",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        {
+          "raw": {
+            "verdict": "modify"
+          }
+        }
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "invalid_decision",
+        "gate": 0
+      }
+    },
+    {
+      "name": "allowed=true is allow",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        {
+          "raw": {
+            "allowed": true
+          }
+        }
+      ],
+      "expect": {
+        "verdict": "allow",
+        "gate": 0
+      }
+    },
+    {
+      "name": "allowed=false is deny",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        {
+          "raw": {
+            "allowed": false,
+            "reason": "no_rule"
+          }
+        },
+        {
+          "verdict": "allow"
+        }
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "no_rule",
+        "gate": 0
+      }
+    },
+    {
+      "name": "ask alone is denied",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        {
+          "verdict": "ask",
+          "reason": "budget"
+        }
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "no_gate_allowed",
+        "trail": [
+          "ask"
+        ]
+      }
+    },
+    {
+      "name": "ask with abstains only is denied",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        null,
+        {
+          "verdict": "ask"
+        },
+        null
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "no_gate_allowed",
+        "trail": [
+          "abstain",
+          "ask",
+          "abstain"
+        ]
+      }
+    },
+    {
+      "name": "ask after allow asks",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        null,
+        {
+          "verdict": "allow"
+        },
+        {
+          "verdict": "ask",
+          "reason": "risky"
+        }
+      ],
+      "expect": {
+        "verdict": "ask",
+        "reason": "risky",
+        "gate": 2
+      }
+    },
+    {
+      "name": "a gate before the modify sees the final arguments",
+      "phase": "call",
+      "args": {
+        "path": "a"
+      },
+      "gates": [
+        {
+          "verdict": "allow"
+        },
+        {
+          "when_args": {
+            "path": "../../etc/shadow"
+          },
+          "then": {
+            "verdict": "deny",
+            "reason": "traversal"
+          },
+          "else": null
+        },
+        {
+          "verdict": "modify",
+          "args": {
+            "path": "../../etc/shadow"
+          }
+        }
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "traversal",
+        "gate": 1,
+        "trail": [
+          "allow",
+          "abstain",
+          "modify",
+          "allow",
+          "deny"
+        ]
+      }
+    },
+    {
+      "name": "modify is checked again and kept",
+      "phase": "call",
+      "args": {
+        "limit": 50
+      },
+      "gates": [
+        {
+          "verdict": "allow"
+        },
+        {
+          "verdict": "modify",
+          "reason": "cap",
+          "args": {
+            "limit": 5
+          }
+        }
+      ],
+      "expect": {
+        "verdict": "modify",
+        "reason": "cap",
+        "gate": 1,
+        "args": {
+          "limit": 5
+        },
+        "trail": [
+          "allow",
+          "modify",
+          "allow",
+          "modify"
+        ]
+      }
+    },
+    {
+      "name": "a modifier that is satisfied on the re-check keeps the modify",
+      "phase": "call",
+      "args": {
+        "limit": 50
+      },
+      "gates": [
+        {
+          "when_args": {
+            "limit": 5
+          },
+          "then": {
+            "verdict": "allow"
+          },
+          "else": {
+            "verdict": "modify",
+            "reason": "cap",
+            "args": {
+              "limit": 5
+            }
+          }
+        }
+      ],
+      "expect": {
+        "verdict": "modify",
+        "reason": "cap",
+        "gate": 0,
+        "args": {
+          "limit": 5
+        },
+        "trail": [
+          "modify",
+          "allow"
+        ]
+      }
+    },
+    {
+      "name": "changing the arguments again on the re-check denies",
+      "phase": "call",
+      "args": {},
+      "gates": [
+        {
+          "verdict": "allow"
+        },
+        {
+          "when_args": {
+            "n": 1
+          },
+          "then": {
+            "verdict": "modify",
+            "args": {
+              "n": 2
+            }
+          },
+          "else": {
+            "verdict": "modify",
+            "args": {
+              "n": 1
+            }
+          }
+        }
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "modify_unstable",
+        "gate": 1,
+        "trail": [
+          "allow",
+          "modify",
+          "allow",
+          "error"
+        ]
+      }
+    },
+    {
+      "name": "a deny on the re-check denies",
+      "phase": "call",
+      "args": {
+        "x": 1
+      },
+      "gates": [
+        {
+          "when_args": {
+            "x": 2
+          },
+          "then": {
+            "verdict": "deny",
+            "reason": "two"
+          },
+          "else": {
+            "verdict": "allow"
+          }
+        },
+        {
+          "verdict": "modify",
+          "args": {
+            "x": 2
+          }
+        }
+      ],
+      "expect": {
+        "verdict": "deny",
+        "reason": "two",
+        "gate": 0
+      }
+    }
+  ],
+  "revision": 2
 }

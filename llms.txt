@@ -4,20 +4,21 @@
 
 Use tooljigi when an agent's tools need several controls together (who may call what, approval for risky calls, argument caps, a kill switch, audit sinks). For role-based permissions alone, tool-rbac works without tooljigi.
 
-Install: `pip install tooljigi`; extras `[fastmcp]`, `[langgraph]`, `[langchain]`, `[rbac]`.
+Install: `pip install tooljigi`; adapter extras `[fastmcp]`, `[langgraph]`, `[langchain]`; gate extras `[rbac]`, `[logger]`, `[budget]`, `[approve]`, `[locker]`, `[args]`, `[identity]`, `[delegate]`; bundles `[secure]` (rbac, logger, locker, args) and `[all]`.
 
 Key API (module `tooljigi`):
 - `Jigi(gates, sinks=..., principal=fn, approver=fn, config=...)` or `Jigi.from_file("tooljigi.toml", gates=[...])`.
 - `with jigi.context(caller):` / `async with jigi.acontext(caller):` - set the caller; `principal(caller)` returns roles, a dict `{"id", "roles", "via", "attrs"}` or a `Principal`.
-- `jigi.filter(tools)`, `jigi.check(tool, args) -> Decision(verdict, tool, reason, gate, args)`, `jigi.execute(tool, args, call)`, `@jigi.protect` (sync/async; raises `ToolDenied`).
-- A gate is any object with `check(ctx)` returning None, `{"verdict": "allow|deny|ask|modify", "reason": str, "args": {...}}`, or an object with `verdict` or boolean `allowed`. `FunctionGate(name, fn)` wraps a function. Optional `record(ctx, outcome)`, `approve(ctx, decision)` (default approver), `config_section` + `from_config(section)`. List phase: `ctx.meta["tool"]` = the tool object.
-- Rules: deny > ask > modify > allow; no allow = deny; gate errors deny; `ask` needs an approver.
+- `jigi.filter(tools)`, `jigi.check(tool, args) -> Decision(verdict, tool, reason, gate, args, trail)`, `jigi.execute(tool, args, call, denied=fn)`, `@jigi.protect` (sync/async; raises `ToolDenied`).
+- A gate is any object with `check(ctx)` (no side effects) returning None, `{"verdict": "allow|deny|ask|modify", "reason": str, "args": {...}}`, or an object with `verdict` (boolean `allowed` is deprecated). `FunctionGate(name, fn)` wraps a function. Optional `admit(ctx)` (reserve right before the call; may deny), `record(ctx, outcome)` (`outcome.ran`), `approve(ctx, decision)` (default approver), `config_section` + `from_config(section)`. List phase: `ctx.meta["tool"]` = the tool object. `ctx` is read-only all the way down.
+- Rules: deny > ask > modify > allow; a call needs an allow or modify (ask alone = deny); after a modify every gate re-checks the final args (changing them again = `modify_unstable`); approver and tool get the final args; gate errors deny; `ask` needs an approver.
+- Sinks get tool results only with `receives_results = True`; `Jigi(list_events="denied"|"all"|"none")`.
 - Adapters: `tooljigi.adapters.fastmcp.JigiMiddleware`, `tooljigi.adapters.langchain.JigiMiddleware`, `tooljigi.adapters.langgraph.tool_node_kwargs`.
 
 Gates of the family (separate packages; register the class to build it from its section, or an instance you configured yourself):
 - tool-rbac 1.1+: `gates=[RBACGate]`, `[rbac]` with inline `tools` + `[rbac.roles.<role>] allow/deny/inherits`, or `policy = "tool-rbac.toml"`. Roles from `principal.roles`.
-- tool-logger: `sinks=[LoggerSink]`, `[logger] path, hmac_key_env, redact_keys, include_result`.
-- tool-budget: `gates=[BudgetGate]`, `[budget] session_max_calls, user_max_calls, *_max_cost, *_max_tokens, repeat_limit, warn_at, ask_at`, `[budget.tools.<name>] cost`, `[budget.roles.<role>]`.
+- tool-logger (0.2+ with tooljigi 0.3): `sinks=[LoggerSink]`, `[logger] path, hmac_key_env, redact_keys, include_result`.
+- tool-budget (0.2+ with tooljigi 0.3: atomic counting in `admit`): `gates=[BudgetGate]`, `[budget] session_max_calls, user_max_calls, *_max_cost, *_max_tokens, repeat_limit, warn_at, ask_at`, `[budget.tools.<name>] cost`, `[budget.roles.<role>]`.
 - tool-approve (tooljigi 0.2+): `gates=[ApprovalGate]`, `[approve] require, channel = "cli"|"webhook", webhook_url, webhook_secret_env, approver_roles, token_key_env, timeout`. Answers every `ask`.
 - tool-locker (tooljigi 0.2+): `gates=[ToolLocker]`, `[locker] lockfile, on_new`. Create the lock first: `tool-locker lock tools.json`.
 - tool-args: `gates=[ArgsGuard]`, `[args.tools.<tool>.args.<arg>] type = "path"|"url"|"number"|"string"` + rule keys. SSRF and `../` blocked by default.

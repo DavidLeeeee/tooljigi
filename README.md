@@ -13,7 +13,9 @@ pip install tooljigi                  # core: standard library only
 pip install "tooljigi[fastmcp]"       # + FastMCP middleware
 pip install "tooljigi[langgraph]"     # + LangGraph ToolNode interceptors
 pip install "tooljigi[langchain]"     # + LangChain create_agent middleware
-pip install "tooljigi[rbac]"          # + tool-rbac (role-based permissions)
+pip install "tooljigi[rbac,logger]"   # + gates: rbac logger budget approve locker args identity delegate
+pip install "tooljigi[secure]"        # recommended set: rbac + logger + locker + args
+pip install "tooljigi[all]"           # every gate of the family
 ```
 
 [한국어 README](README.ko.md)
@@ -41,6 +43,8 @@ Every gate package works **on its own** - you do not need tooljigi to use tool-r
 | [agent-card-verify](https://pypi.org/project/agent-card-verify/) | `pip install agent-card-verify` | `gates=[identity]` (instance) | `[identity]` | Pins MCP server keys and A2A Agent Cards |
 | [tool-delegate](https://pypi.org/project/tool-delegate/) | `pip install tool-delegate` | `gates=[delegation]` (instance) | `[delegate]` | Agents hold only what they were delegated |
 | [tool-policy-test](https://pypi.org/project/tool-policy-test/) | `pip install tool-policy-test` | - (CI) | - | Regression tests and diffs for permissions |
+
+The same gates as extras: `pip install "tooljigi[rbac,logger]"`, the recommended set `tooljigi[secure]` (rbac, logger, locker, args), or `tooljigi[all]`.
 
 Every section is in one commented, tested file: [`examples/tooljigi.full.toml`](examples/tooljigi.full.toml). Each package's README has the full list of its settings. Gates do **not** import tooljigi, and tooljigi does not import them: they connect through a small public contract, the [Tool Call Decision Spec](spec/decision-spec.md).
 
@@ -72,7 +76,7 @@ version = 1                        # keep top-level keys above the first [table]
 
 [jigi]
 kill_switch_file = "STOP"          # create this file to stop every tool at once
-kill_switch_env = "TOOLJIGI_STOP"  # or set this variable
+kill_switch_env = "TOOLJIGI_STOP"  # or set this variable (both are always checked)
 
 [rbac]                             # read by RBACGate; same format as tool-rbac.toml
 tools = ["search_docs", "get_user", "delete_user"]
@@ -108,14 +112,18 @@ No tool-rbac? `[jigi]` also takes a plain `allow = [...]` / `deny = [...]` list.
 - **A section that nothing reads is an error**, so a typo like `[rbca]` stops your app from starting. Delete the sections of gates you do not register.
 - **Paths:** `kill_switch_file` is relative to `tooljigi.toml`; paths in gate sections (`[logger] path`, `[locker] lockfile`, `[identity] known_agents`, `[rbac] policy`) are relative to the working directory.
 - **Before the first run:** `tool-locker lock tools.json` creates the lockfile, and `agent-card-verify add NAME URL --tools "prefix_*"` pins each peer.
-- **Approval:** `ApprovalGate` answers every `ask`, including the one tool-budget raises near a limit. Without it (and without `approver=`), `ask` is denied.
-- **Versions:** `RBACGate` needs tool-rbac 1.1+. tool-locker and tool-approve need tooljigi 0.2+.
+- **Approval:** `ApprovalGate` answers every `ask`, including the one tool-budget raises near a limit. Without it (and without `approver=`), `ask` is denied. `ask` never grants access on its own: some gate (for example `RBACGate`) must allow the call.
+- **Versions:** `RBACGate` needs tool-rbac 1.1+. tool-locker and tool-approve need tooljigi 0.2+. With tooljigi 0.3, tool-budget 0.2+ counts calls atomically (no overshoot under concurrent calls) and tool-logger 0.2+ writes the decision trail and receives tool results only with `include_result = true`.
 
 ## How decisions combine
 
 Each gate returns `allow`, `deny`, `ask` (needs approval), `modify` (run with changed arguments) or nothing.
 
-**deny > ask > modify > allow**, and **no allow at all = deny**. A gate that raises or returns something unreadable denies. With no caller context, no gate allows, or a failing principal resolver, nothing runs.
+- **deny > ask > modify > allow.** A call needs at least one `allow` (or `modify`). **`ask` alone is denied**: it adds a condition (a human must approve) to a call some gate allowed, it never grants access.
+- **After a `modify`, every gate checks the final arguments again**, so a gate that ran earlier cannot have approved arguments that are no longer the ones that run. A gate that changes them again is denied (`modify_unstable`). The approver and the tool get exactly the final arguments; an argument a gate removed is gone (`@protect` falls back to the parameter's default).
+- A gate that raises or returns something unreadable denies. With no caller context, no gate allows, or a failing principal resolver, nothing runs.
+- Gates see the call read-only, nested values included; the tool gets its own writable copy.
+- Every decision carries a `trail`: each gate's answer in order (`allow`, `deny`, `ask`, `modify`, `abstain`, `error`), so an audit log shows *why* a call ran.
 
 ```python
 def cap_limit(ctx):
@@ -147,11 +155,22 @@ from tooljigi.adapters.langgraph import tool_node_kwargs
 node = ToolNode(tools, **tool_node_kwargs(jigi))
 ```
 
-Refused calls reach the model as a plain "Permission denied" message that never reveals the rules. `modify` rewrites the arguments the tool receives.
+Refused calls reach the model as a plain "Permission denied" message that never reveals the rules. `modify` rewrites the arguments the tool receives. An error raised *inside* a tool (including a refusal of a nested protected call) is reported as that tool's error, never as "this call was denied": the tool did run. The same holds for `@jigi.protect(on_deny="message")`. If the FastMCP server cannot resolve which tool a request names, the call is denied.
+
+## Sinks
+
+A sink is a callable (or an object with `emit(event)`) that gets every decision and result. Tool results can hold secrets, so a sink receives them only if it sets `receives_results = True` (tool-logger does when `include_result = true`); gates' `record` always gets them. `filter()` reports only the tools it hid; pass `Jigi(..., list_events="all")` to log every list decision, or `"none"`.
 
 ## Writing a gate
 
-Any object with a `check(ctx)` method is a gate. It may return `None`, a mapping like `{"verdict": "deny", "reason": "..."}`, or any object with a `verdict` (or a boolean `allowed`) attribute. Optional: `name`, `record(ctx, outcome)`, `approve(ctx, decision)` (answers `ask` when you pass no `approver=`), and `config_section` + `from_config(section)` to read its own `tooljigi.toml` section. In the list phase, `ctx.meta["tool"]` is the tool object itself (description, schema).
+Any object with a `check(ctx)` method is a gate. It may return `None`, a mapping like `{"verdict": "deny", "reason": "..."}`, or any object with a `verdict` attribute (an object with only a boolean `allowed` still works but is deprecated and warns). `check` must not change anything: it can run for a dry check, for the tool list, and twice for one call. Optional:
+
+- `name`, and `config_section` + `from_config(section)` to read its own `tooljigi.toml` section,
+- `admit(ctx)`: runs once right before an allowed call runs; reserve here (it may still deny),
+- `record(ctx, outcome)`: after the call (`outcome.ran` is `False` if another gate's `admit` stopped it, so release what you reserved),
+- `approve(ctx, decision)`: answers `ask` when you pass no `approver=`.
+
+In the list phase, `ctx.meta["tool"]` is the tool object itself (description, schema).
 
 ```python
 class OfficeHours:

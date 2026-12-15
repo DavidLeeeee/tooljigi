@@ -11,6 +11,15 @@ resolution-markers = [
 ]
 
 [[package]]
+name = "agent-card-verify"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/95/54/a01f9ac30d86f212428bdba41f2e6f61fe580456e937c781a31e4da242d3/agent_card_verify-0.1.0.tar.gz", hash = "sha256:c66a95db3d8a8f70747d2b12baf34291ef1475412215c1ef2962af72c8f3be47", size = 24109, upload-time = "2026-12-14T08:44:31.516Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/26/d6/6e5b341965e9d3f741a6156368b8c3babe2a515b6f721662395c3058962e/agent_card_verify-0.1.0-py3-none-any.whl", hash = "sha256:f5012a1919dbf0e8cf18393c9f4372df979169f4259d795b827bd59285c37dde", size = 18092, upload-time = "2026-12-14T08:44:30.143Z" },
+]
+
+[[package]]
 name = "aiofile"
 version = "3.13.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2303,12 +2312,66 @@ wheels = [
 ]
 
 [[package]]
-name = "tool-rbac"
-version = "1.0.0"
+name = "tool-approve"
+version = "0.1.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/45/56/a0d7995b030b1dfec1980bb18324e7060c803449b84249ef771ae4930b4a/tool_rbac-1.0.0.tar.gz", hash = "sha256:345440ba597b06a25a4bce3125f8ec4163ebc491575a4238f1e7203164ea301f", size = 39524, upload-time = "2026-12-10T08:42:25.957Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b4/ae/98ce1712061e761e43734c00c002d3efc9dff5243485dac316f5bcbef7ef/tool_approve-0.1.0.tar.gz", hash = "sha256:96161e3bba6b7889d4e68f903dacf1c0fa9979f8716130e77aefb015b050a9cd", size = 22200, upload-time = "2026-12-14T07:33:38.399Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b5/24/623191be9941bf03f4cc3b2ddfbbca797ccfaf1b52b425ece230cbe0361a/tool_rbac-1.0.0-py3-none-any.whl", hash = "sha256:9eb1951627836b3d2bb671420cfb41c1cb10cc990f0ae732c369a9bea30b4b8e", size = 29629, upload-time = "2026-12-10T08:42:24.796Z" },
+    { url = "https://files.pythonhosted.org/packages/00/3d/7ae85db4d7be0f27ea9cbb8943abf3dfe03b4a18c493e38b529e1fecaf5c/tool_approve-0.1.0-py3-none-any.whl", hash = "sha256:4016e988ab7522b1daab27fce6aaf30f441f915bf5f425611f56756b6a91aa73", size = 18930, upload-time = "2026-12-14T07:33:37.389Z" },
+]
+
+[[package]]
+name = "tool-args"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/e5/ac/f449b7a38ef1a8eb35019cdde630d504e2fc7b19cf8f7caf2ffc15d84bfd/tool_args-0.1.0.tar.gz", hash = "sha256:9e7f0423c007229417893cde9ca069865ae9cb40400e6d64182968224d8d5c5a", size = 16920, upload-time = "2026-12-14T08:44:12.514Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c2/5d/14dda8bd89be7980fb84376037ca926e9e23e253fe842221c00cbf1457ec/tool_args-0.1.0-py3-none-any.whl", hash = "sha256:3351e8389322833d856438c274bf47c02333388cd5dd9afc6626b246c080897d", size = 14208, upload-time = "2026-12-14T08:44:11.55Z" },
+]
+
+[[package]]
+name = "tool-budget"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/40/eb/c7042a32759cd9810cb36222283e2d0c5c8c06381dbb58635560d9fa984e/tool_budget-0.1.0.tar.gz", hash = "sha256:ec1f7b89e7bb775f8375d47ac699ed2a5ce9feda2648404572d3343d3a351c4a", size = 16070, upload-time = "2026-12-14T07:33:28.176Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/48/3e/33cffaff058f8840fc06b45e8bae85d336af084c903664820c3de080cde3/tool_budget-0.1.0-py3-none-any.whl", hash = "sha256:7c0fa1201bd75790437242106a1566241dbf021bd0dc18f3cb3ed262507140a0", size = 13405, upload-time = "2026-12-14T07:33:27.203Z" },
+]
+
+[[package]]
+name = "tool-delegate"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/28/69/d4fa94460ca375790c59d5f71bdccc5915482922ac31c24a5d543aeb930d/tool_delegate-0.1.0.tar.gz", hash = "sha256:25200041d89da2e5e7e9645a9786a07553931c9901bec8811d8aa25203d322e8", size = 13103, upload-time = "2026-12-14T08:44:23.404Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/45/e8/1c37c12375d31d309b0458f5d354999f6b9aa9667339148997aeed820946/tool_delegate-0.1.0-py3-none-any.whl", hash = "sha256:2ef5bfdb95157feeee437dedb2ceef63d70fbad9f16f66252bf7b8247407071d", size = 11121, upload-time = "2026-12-14T08:44:22.242Z" },
+]
+
+[[package]]
+name = "tool-locker"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/b7/fc/2607d5ecd33aee205b4febd17932842f3cab106a5e458066574b33cf734e/tool_locker-0.1.0.tar.gz", hash = "sha256:c5ee99b60e858e7c9bc5dbfc0d4342bb0562ed5521c82d9429e26663fc262455", size = 18089, upload-time = "2026-12-14T07:33:24.363Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/29/b8/c56b534c3c08f5fba618796703ee9ca1b0565a4c69ccf2f09f61829e38d6/tool_locker-0.1.0-py3-none-any.whl", hash = "sha256:001e821e3e59652470aee576b6fd42ceb8c53338071a038760f16fbea0092beb", size = 16563, upload-time = "2026-12-14T07:33:23.274Z" },
+]
+
+[[package]]
+name = "tool-logger"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/71/dd/b59c6b5cc00a064ea279e685a20cd6877bc6ee8e740f27e779792f0dea81/tool_logger-0.1.0.tar.gz", hash = "sha256:fe56e45a266b79933debd5a1af0c483e303237bd9901615dbf7a4d6cfad49f1a", size = 20717, upload-time = "2026-12-14T07:29:49.57Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/53/80/dde475e21577e52a0ec3d1f35e4c829df21fe22c5b414d688bd5d3d8e1b5/tool_logger-0.1.0-py3-none-any.whl", hash = "sha256:eddef957c7c2ddbbac2869f45d62ebded9aa4db715748bb0bbd3cbfa0add97e3", size = 17876, upload-time = "2026-12-14T07:29:48.677Z" },
+]
+
+[[package]]
+name = "tool-rbac"
+version = "1.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/54/ec/ad1b985fc9187cdaf34182eb8bfdf73ed1795e0c7eb9b42ed24384699e6f/tool_rbac-1.1.0.tar.gz", hash = "sha256:38138534978a812b7e36bef133a9a72160302f1a802a655c1f642b4247164272", size = 41745, upload-time = "2026-12-14T09:03:07.798Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/37/23/018385457d72cd821fd96cad4b9cc4c5b2b6534ba1259cecf7e31161e7dd/tool_rbac-1.1.0-py3-none-any.whl", hash = "sha256:e5d9b2f39e8510930b917fe244769429b65f3ffe6f51eefdcd802f4c3d4e451f", size = 31409, upload-time = "2026-12-14T09:03:06.77Z" },
 ]
 
 [[package]]
@@ -2316,8 +2379,33 @@ name = "tooljigi"
 source = { editable = "." }
 
 [package.optional-dependencies]
+all = [
+    { name = "agent-card-verify" },
+    { name = "tool-approve" },
+    { name = "tool-args" },
+    { name = "tool-budget" },
+    { name = "tool-delegate" },
+    { name = "tool-locker" },
+    { name = "tool-logger" },
+    { name = "tool-rbac" },
+]
+approve = [
+    { name = "tool-approve" },
+]
+args = [
+    { name = "tool-args" },
+]
+budget = [
+    { name = "tool-budget" },
+]
+delegate = [
+    { name = "tool-delegate" },
+]
 fastmcp = [
     { name = "fastmcp" },
+]
+identity = [
+    { name = "agent-card-verify" },
 ]
 langchain = [
     { name = "langchain" },
@@ -2328,7 +2416,19 @@ langgraph = [
     { name = "langchain-core" },
     { name = "langgraph" },
 ]
+locker = [
+    { name = "tool-locker" },
+]
+logger = [
+    { name = "tool-logger" },
+]
 rbac = [
+    { name = "tool-rbac" },
+]
+secure = [
+    { name = "tool-args" },
+    { name = "tool-locker" },
+    { name = "tool-logger" },
     { name = "tool-rbac" },
 ]
 
@@ -2346,20 +2446,48 @@ dev = [
     { name = "pytest-asyncio" },
     { name = "pytest-cov" },
     { name = "ruff" },
+]
+family = [
+    { name = "agent-card-verify" },
+    { name = "tool-approve" },
+    { name = "tool-args" },
+    { name = "tool-budget" },
+    { name = "tool-delegate" },
+    { name = "tool-locker" },
+    { name = "tool-logger" },
     { name = "tool-rbac" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "agent-card-verify", marker = "extra == 'all'", specifier = ">=0.1" },
+    { name = "agent-card-verify", marker = "extra == 'identity'", specifier = ">=0.1" },
     { name = "fastmcp", marker = "extra == 'fastmcp'", specifier = ">=4.0" },
     { name = "langchain", marker = "extra == 'langchain'", specifier = ">=1.0" },
     { name = "langchain-core", marker = "extra == 'langchain'", specifier = ">=1.0" },
     { name = "langchain-core", marker = "extra == 'langgraph'", specifier = ">=1.0" },
     { name = "langgraph", marker = "extra == 'langchain'", specifier = ">=1.2" },
     { name = "langgraph", marker = "extra == 'langgraph'", specifier = ">=1.2" },
-    { name = "tool-rbac", marker = "extra == 'rbac'", specifier = ">=1.0" },
+    { name = "tool-approve", marker = "extra == 'all'", specifier = ">=0.1" },
+    { name = "tool-approve", marker = "extra == 'approve'", specifier = ">=0.1" },
+    { name = "tool-args", marker = "extra == 'all'", specifier = ">=0.1" },
+    { name = "tool-args", marker = "extra == 'args'", specifier = ">=0.1" },
+    { name = "tool-args", marker = "extra == 'secure'", specifier = ">=0.1" },
+    { name = "tool-budget", marker = "extra == 'all'", specifier = ">=0.1" },
+    { name = "tool-budget", marker = "extra == 'budget'", specifier = ">=0.1" },
+    { name = "tool-delegate", marker = "extra == 'all'", specifier = ">=0.1" },
+    { name = "tool-delegate", marker = "extra == 'delegate'", specifier = ">=0.1" },
+    { name = "tool-locker", marker = "extra == 'all'", specifier = ">=0.1" },
+    { name = "tool-locker", marker = "extra == 'locker'", specifier = ">=0.1" },
+    { name = "tool-locker", marker = "extra == 'secure'", specifier = ">=0.1" },
+    { name = "tool-logger", marker = "extra == 'all'", specifier = ">=0.1" },
+    { name = "tool-logger", marker = "extra == 'logger'", specifier = ">=0.1" },
+    { name = "tool-logger", marker = "extra == 'secure'", specifier = ">=0.1" },
+    { name = "tool-rbac", marker = "extra == 'all'", specifier = ">=1.1" },
+    { name = "tool-rbac", marker = "extra == 'rbac'", specifier = ">=1.1" },
+    { name = "tool-rbac", marker = "extra == 'secure'", specifier = ">=1.1" },
 ]
-provides-extras = ["fastmcp", "langchain", "langgraph", "rbac"]
+provides-extras = ["all", "approve", "args", "budget", "delegate", "fastmcp", "identity", "langchain", "langgraph", "locker", "logger", "rbac", "secure"]
 
 [package.metadata.requires-dev]
 adapters = [
@@ -2375,7 +2503,16 @@ dev = [
     { name = "pytest-asyncio", specifier = ">=1.0" },
     { name = "pytest-cov", specifier = ">=6" },
     { name = "ruff", specifier = ">=0.8" },
-    { name = "tool-rbac", specifier = ">=1.0" },
+]
+family = [
+    { name = "agent-card-verify", specifier = ">=0.1" },
+    { name = "tool-approve", specifier = ">=0.1" },
+    { name = "tool-args", specifier = ">=0.1" },
+    { name = "tool-budget", specifier = ">=0.1" },
+    { name = "tool-delegate", specifier = ">=0.1" },
+    { name = "tool-locker", specifier = ">=0.1" },
+    { name = "tool-logger", specifier = ">=0.1" },
+    { name = "tool-rbac", specifier = ">=1.1" },
 ]
 
 [[package]]

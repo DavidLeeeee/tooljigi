@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from tooljigi.model import PRECEDENCE, CallContext, Decision, Outcome, Verdict
+from tooljigi.model import PRECEDENCE, CallContext, Decision, Outcome, TrailEntry, Verdict
 
 __all__ = ["GateRef", "combine", "gate_ref", "to_decision"]
 
@@ -29,6 +30,7 @@ class GateRef:
     check: Callable[[CallContext], object]
     record: Callable[[CallContext, Outcome], object] | None
     obj: object
+    admit: Callable[[CallContext], object] | None = None
 
 
 def gate_ref(obj: object) -> GateRef:
@@ -40,7 +42,8 @@ def gate_ref(obj: object) -> GateRef:
     if not isinstance(name, str) or not name:
         name = type(obj).__name__
     record = getattr(obj, "record", None)
-    return GateRef(name, check, record if callable(record) else None, obj)
+    admit = getattr(obj, "admit", None)
+    return GateRef(name, check, record if callable(record) else None, obj, admit if callable(admit) else None)
 
 
 def _text(value: object) -> str:
@@ -69,6 +72,12 @@ def to_decision(raw: object, *, gate: str, tool: str) -> Decision | None:
             allowed = get("allowed", None)
             if not isinstance(allowed, bool):
                 raise InvalidDecision(f"{type(raw).__name__} has neither 'verdict' nor a boolean 'allowed'")
+            warnings.warn(
+                f"gate {gate!r} returned {type(raw).__name__} with only 'allowed'; return "
+                "{'verdict': 'allow' | 'deny', 'reason': ...} instead (a later tooljigi will refuse 'allowed')",
+                DeprecationWarning,
+                stacklevel=2,
+            )
             verdict = Verdict.ALLOW if allowed else Verdict.DENY
         else:
             try:
@@ -82,44 +91,74 @@ def to_decision(raw: object, *, gate: str, tool: str) -> Decision | None:
     return Decision(verdict, tool, reason, gate, args if isinstance(args, Mapping) else None)
 
 
-def combine(gates: Sequence[GateRef], ctx: CallContext) -> Decision:
-    """Run *gates* in order and combine their verdicts.
+_AUTHORITY = (Verdict.ALLOW, Verdict.MODIFY)
 
-    deny > ask > modify > allow; a deny stops the chain. A ``modify`` hands
-    its new arguments to the gates after it. With no allow at all the call is
-    denied (``no_gate_allowed``). A gate that raises or returns garbage denies.
-    """
+
+def _run(
+    gates: Sequence[GateRef], ctx: CallContext, *, recheck: bool
+) -> tuple[Decision | None, list[Decision], CallContext, list[TrailEntry]]:
+    """One pass over the gates. Returns (a final deny or None, the verdicts, the last context, the trail)."""
     current = ctx
     decided: list[Decision] = []
-    modified = False
+    trail: list[TrailEntry] = []
     for gate in gates:
         try:
             raw = gate.check(current)
         except Exception:
             logger.exception("tooljigi: gate %r raised; denying %r", gate.name, ctx.tool)
-            return Decision(Verdict.DENY, ctx.tool, "gate_error", gate.name)
+            trail.append(TrailEntry(gate.name, "error", "gate_error"))
+            return Decision(Verdict.DENY, ctx.tool, "gate_error", gate.name), decided, current, trail
         try:
             decision = to_decision(raw, gate=gate.name, tool=ctx.tool)
         except InvalidDecision as exc:
             logger.error("tooljigi: gate %r returned an invalid decision (%s); denying", gate.name, exc)
-            return Decision(Verdict.DENY, ctx.tool, "invalid_decision", gate.name)
+            trail.append(TrailEntry(gate.name, "error", "invalid_decision"))
+            return Decision(Verdict.DENY, ctx.tool, "invalid_decision", gate.name), decided, current, trail
         if decision is None:
+            trail.append(TrailEntry(gate.name, "abstain"))
             continue
+        trail.append(TrailEntry(gate.name, decision.verdict.value, decision.reason))
         if decision.verdict is Verdict.DENY:
-            return decision
+            return decision, decided, current, trail
         if decision.verdict is Verdict.MODIFY:
+            new_args = decision.args
+            assert new_args is not None
             if current.phase == "list":
                 decision = replace(decision, verdict=Verdict.ALLOW, args=None)
+            elif recheck:
+                if current.with_args(new_args).args != current.args:
+                    logger.error("tooljigi: gate %r changed the arguments again on the re-check; denying", gate.name)
+                    trail[-1] = TrailEntry(gate.name, "error", "modify_unstable")
+                    return Decision(Verdict.DENY, ctx.tool, "modify_unstable", gate.name), decided, current, trail
             else:
-                assert decision.args is not None
-                current = current.with_args(decision.args)
-                modified = True
+                current = current.with_args(new_args)
         decided.append(decision)
+    return None, decided, current, trail
 
-    if not decided:
-        return Decision(Verdict.DENY, ctx.tool, "no_gate_allowed", SELF)
+
+def combine(gates: Sequence[GateRef], ctx: CallContext) -> Decision:
+    """Run *gates* in order and combine their verdicts.
+
+    deny > ask > modify > allow; a deny stops the chain. A call needs at least
+    one ``allow`` (or ``modify``): ``ask`` alone only adds a condition, so with
+    no allow the call is denied (``no_gate_allowed``). If a gate changed the
+    arguments (``modify``), every gate runs once more on the final arguments,
+    so no gate's earlier allow is based on arguments that are no longer the
+    ones that run; a gate changing them again is denied (``modify_unstable``).
+    A gate that raises or returns garbage denies.
+    """
+    denied, decided, current, trail = _run(gates, ctx, recheck=False)
+    modifier = next((d for d in reversed(decided) if d.verdict is Verdict.MODIFY), None)
+    if denied is None and modifier is not None:
+        denied, decided, current, second = _run(gates, current, recheck=True)
+        trail.extend(second)
+    if denied is not None:
+        return replace(denied, trail=tuple(trail))
+    if not any(d.verdict in _AUTHORITY for d in decided):
+        return Decision(Verdict.DENY, ctx.tool, "no_gate_allowed", SELF, trail=tuple(trail))
     best = max(decided, key=lambda d: PRECEDENCE[d.verdict])
-    args = current.args if modified else None
-    if best.verdict in (Verdict.ASK, Verdict.MODIFY):
-        return replace(best, args=args)
-    return best
+    if modifier is None:
+        return replace(best, args=None, trail=tuple(trail))
+    if best.verdict is Verdict.ASK:
+        return replace(best, args=current.args, trail=tuple(trail))
+    return replace(modifier, verdict=Verdict.MODIFY, args=current.args, trail=tuple(trail))

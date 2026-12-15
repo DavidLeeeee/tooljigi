@@ -9,6 +9,7 @@ A gate package never has to import tooljigi. Its ``check(ctx)`` may return:
   plus optional ``reason`` and ``args``,
 * any object with a boolean ``allowed`` attribute and an optional ``reason``
   (for example ``tool_rbac.Decision``): ``True`` is allow, ``False`` is deny.
+  Deprecated: it warns, and a later version will refuse it.
 
 Anything else is treated as a deny, because a gate that cannot be understood
 must not let a call through. See ``spec/decision-spec.md``.
@@ -22,7 +23,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Literal
 
-__all__ = ["CallContext", "Decision", "Event", "Outcome", "Phase", "Principal", "Verdict"]
+__all__ = ["CallContext", "Decision", "Event", "Outcome", "Phase", "Principal", "TrailEntry", "Verdict", "thaw"]
 
 Phase = Literal["list", "call"]
 
@@ -41,10 +42,86 @@ class Verdict(StrEnum):
 PRECEDENCE = {Verdict.DENY: 3, Verdict.ASK: 2, Verdict.MODIFY: 1, Verdict.ALLOW: 0}
 
 
+def _read_only(self: object, *args: object, **kwargs: object) -> Any:
+    raise TypeError(f"{type(self).__name__} is read-only: gates may look at call data, not change it")
+
+
+class FrozenDict(dict[Any, Any]):
+    """A ``dict`` inside the call context. Reads like a dict (and JSON-encodes as one); writes fail."""
+
+    __slots__ = ()
+    __setitem__ = __delitem__ = __ior__ = _read_only
+    clear = pop = popitem = setdefault = update = _read_only
+
+    def __reduce__(self) -> Any:
+        return (dict, (dict(self),))
+
+
+class FrozenList(list[Any]):
+    """A ``list`` inside the call context. Reads like a list; writes fail."""
+
+    __slots__ = ()
+    __setitem__ = __delitem__ = __iadd__ = __imul__ = _read_only
+    append = clear = extend = insert = pop = remove = reverse = sort = _read_only
+
+    def __reduce__(self) -> Any:
+        return (list, (list(self),))
+
+
+class FrozenSet(set[Any]):
+    """A ``set`` inside the call context. Reads like a set; writes fail."""
+
+    __slots__ = ()
+    __iand__ = __ior__ = __isub__ = __ixor__ = _read_only
+    add = clear = difference_update = discard = intersection_update = pop = remove = _read_only
+    symmetric_difference_update = update = _read_only
+
+    def __reduce__(self) -> Any:
+        return (set, (set(self),))
+
+
+def _deep(value: Any) -> Any:
+    """Read-only copy of plain containers (dict, list, set, tuple), all the way down."""
+    if type(value) is dict or type(value) is FrozenDict or type(value) is MappingProxyType:
+        frozen = FrozenDict()
+        for key, item in value.items():
+            dict.__setitem__(frozen, key, _deep(item))
+        return frozen
+    if type(value) is list or type(value) is FrozenList:
+        items = FrozenList()
+        list.extend(items, (_deep(item) for item in value))
+        return items
+    if type(value) is set or type(value) is FrozenSet:
+        members = FrozenSet()
+        set.update(members, (_deep(item) for item in value))
+        return members
+    if type(value) is tuple:
+        return tuple(_deep(item) for item in value)
+    return value
+
+
+def thaw(value: Any) -> Any:
+    """A writable copy of call data: the reverse of the read-only view gates get.
+
+    Containers come back as the plain type they had (dict, list, set, tuple);
+    every other value is passed through unchanged.
+    """
+    if isinstance(value, FrozenDict | MappingProxyType) or type(value) is dict:
+        return {key: thaw(item) for key, item in value.items()}
+    if isinstance(value, FrozenList) or type(value) is list:
+        return [thaw(item) for item in value]
+    if isinstance(value, FrozenSet) or type(value) is set:
+        return {thaw(item) for item in value}
+    if type(value) is tuple:
+        return tuple(thaw(item) for item in value)
+    return value
+
+
 def _freeze(mapping: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    """Read-only all the way down, so one gate cannot change what the next gate (or the tool) sees."""
     if mapping is None:
         return _EMPTY
-    return MappingProxyType(dict(mapping))
+    return MappingProxyType({key: _deep(value) for key, value in mapping.items()})
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,6 +211,16 @@ class CallContext:
 
 
 @dataclass(frozen=True, slots=True)
+class TrailEntry:
+    """What one gate answered while a call was decided."""
+
+    gate: str
+    verdict: str
+    """``allow``, ``deny``, ``ask``, ``modify``, ``abstain`` or ``error``."""
+    reason: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class Decision:
     """The combined (or a single gate's) verdict for one call."""
 
@@ -144,6 +231,8 @@ class Decision:
     """Which gate decided; ``"tooljigi"`` for decisions made by tooljigi itself."""
     args: Mapping[str, Any] | None = None
     """The arguments the call will run with (set for ``modify``, and for ``ask`` after a modify)."""
+    trail: tuple[TrailEntry, ...] = field(default=(), compare=False)
+    """Every gate's answer, in the order the gates ran, for audit logs."""
 
     @property
     def allowed(self) -> bool:
@@ -158,8 +247,11 @@ class Outcome:
     ok: bool
     duration_ms: float
     error: str | None = None
-    """Exception type name if the tool raised."""
+    """Exception type name if the tool raised; ``"not_run"`` if it never ran."""
     result: Any = None
+    """What the tool returned. Sinks get it only if they set ``receives_results = True``."""
+    ran: bool = True
+    """``False`` when a gate admitted the call but it was stopped before running (see ``admit``)."""
 
 
 @dataclass(frozen=True, slots=True)

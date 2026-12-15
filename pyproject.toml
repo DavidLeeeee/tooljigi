@@ -46,7 +46,26 @@ dependencies = []
 fastmcp = ["fastmcp>=4.0"]
 langgraph = ["langgraph>=1.2", "langchain-core>=1.0"]
 langchain = ["langchain>=1.0", "langgraph>=1.2", "langchain-core>=1.0"]
-rbac = ["tool-rbac>=1.0"]
+# Gates of the family, one extra each (pip install "tooljigi[rbac,logger]"), plus bundles.
+rbac = ["tool-rbac>=1.1"]
+logger = ["tool-logger>=0.2"]
+budget = ["tool-budget>=0.2"]
+approve = ["tool-approve>=0.1"]
+locker = ["tool-locker>=0.1"]
+args = ["tool-args>=0.1"]
+identity = ["agent-card-verify>=0.1"]
+delegate = ["tool-delegate>=0.1"]
+secure = ["tool-rbac>=1.1", "tool-logger>=0.2", "tool-locker>=0.1", "tool-args>=0.1"]
+all = [
+    "tool-rbac>=1.1",
+    "tool-logger>=0.2",
+    "tool-budget>=0.2",
+    "tool-approve>=0.1",
+    "tool-locker>=0.1",
+    "tool-args>=0.1",
+    "agent-card-verify>=0.1",
+    "tool-delegate>=0.1",
+]
 
 [project.urls]
 Homepage = "https://github.com/DavidLeeeee/tooljigi"
@@ -62,7 +81,6 @@ dev = [
     "hypothesis>=6.100",
     "ruff>=0.8",
     "mypy>=1.13",
-    "tool-rbac>=1.0",
 ]
 adapters = [
     "fastmcp>=4.0",
@@ -70,9 +88,20 @@ adapters = [
     "langchain>=1.0",
     "langchain-core>=1.0",
 ]
+# Every gate of the family, for the integration tests in tests/family.
+family = [
+    "tool-rbac>=1.1",
+    "tool-logger>=0.2",
+    "tool-budget>=0.2",
+    "tool-approve>=0.1",
+    "tool-locker>=0.1",
+    "tool-args>=0.1",
+    "agent-card-verify>=0.1",
+    "tool-delegate>=0.1",
+]
 
 [tool.uv]
-default-groups = ["dev", "adapters"]
+default-groups = ["dev", "adapters", "family"]
 
 [tool.hatch.version]
 path = "src/tooljigi/_version.py"

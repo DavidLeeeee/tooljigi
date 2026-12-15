@@ -31,6 +31,14 @@ jobs:
         run: uv sync --locked
       - name: Test with coverage (100% required)
         run: uv run pytest --cov --cov-fail-under=100
+      - name: Run the examples (with every gate package installed)
+        run: |
+          for example in examples/*.py; do
+            case "$example" in
+              examples/fastmcp_server.py) uv run python -c "import ast, sys; ast.parse(open(sys.argv[1]).read())" "$example" ;;
+              *) echo "::group::$example"; uv run python "$example"; echo "::endgroup::" ;;
+            esac
+          done
 
   test-lowest:
     name: test (lowest supported framework versions)
@@ -45,7 +53,7 @@ jobs:
       - name: Install lowest direct versions
         run: |
           uv venv
-          uv pip install --resolution lowest-direct -e ".[fastmcp,langchain,rbac]" \
+          uv pip install --resolution lowest-direct -e ".[fastmcp,langchain,all]" \
             "pytest>=8" "pytest-asyncio>=1.0" "hypothesis>=6.100"
       - name: Test
         run: .venv/bin/python -m pytest -q

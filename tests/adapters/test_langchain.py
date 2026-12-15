@@ -175,3 +175,45 @@ def test_tool_name_and_validation() -> None:
     with pytest.raises(TypeError):
         JigiMiddleware(object())  # type: ignore[arg-type]
     assert JigiMiddleware(make_jigi()).name == "JigiMiddleware"
+
+
+def test_tool_node_denies_arguments_that_are_not_a_mapping() -> None:
+    from langchain_core.messages import ToolCall
+    from langgraph.prebuilt.tool_node import ToolCallRequest
+
+    from tooljigi.adapters.langgraph import wrap_tool_call
+
+    jigi = Jigi([FunctionGate("all", lambda c: {"verdict": "allow"})])
+    ran: list[Any] = []
+    call = ToolCall(name="search", args={"q": "x"}, id="c9")
+    call["args"] = "rm -rf /"  # type: ignore[typeddict-item]
+    request = ToolCallRequest(tool_call=call, tool=search, state={}, runtime=None)  # type: ignore[arg-type]
+    message = wrap_tool_call(jigi)(request, lambda r: ran.append(r))
+    assert isinstance(message, ToolMessage) and message.status == "error" and ran == []
+
+
+def test_tool_node_body_denial_is_not_reported_as_this_calls_denial() -> None:
+    from langgraph.prebuilt.tool_node import ToolCallRequest
+
+    from tooljigi import ToolDenied
+    from tooljigi.adapters.langgraph import wrap_tool_call
+
+    jigi = Jigi([FunctionGate("all", lambda c: {"verdict": "allow"} if c.tool != "inner" else {"verdict": "deny"})])
+
+    @jigi.protect
+    def inner() -> None:
+        return None
+
+    def body(request: Any) -> Any:
+        RAN.append("body")
+        inner()
+
+    request = ToolCallRequest(
+        tool_call={"name": "search", "args": {"q": "x"}, "id": "c1"},
+        tool=search,
+        state={},
+        runtime=None,  # type: ignore[arg-type]
+    )
+    with pytest.raises(ToolDenied):
+        wrap_tool_call(jigi)(request, body)
+    assert RAN == ["body"]

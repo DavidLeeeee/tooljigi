@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import TypeGuard
 
 __all__ = ["MAX_NAME_LENGTH", "Pattern", "is_valid_tool_name"]
 
@@ -20,7 +21,7 @@ _TOOL = re.compile(rf"[{_CHARS}]+")
 _PATTERN = re.compile(rf"[{_CHARS}*?]+")
 
 
-def is_valid_tool_name(name: object) -> bool:
+def is_valid_tool_name(name: object) -> TypeGuard[str]:
     """Return ``True`` if *name* is a tool name tooljigi can match safely."""
     return isinstance(name, str) and 0 < len(name) <= MAX_NAME_LENGTH and _TOOL.fullmatch(name) is not None
 

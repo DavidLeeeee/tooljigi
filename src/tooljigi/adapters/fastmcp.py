@@ -23,8 +23,9 @@ decorated with ``@jigi.protect`` inside it see the same caller.
 from __future__ import annotations
 
 import inspect
+import logging
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, NoReturn
 
 try:
     from fastmcp.exceptions import ToolError
@@ -33,10 +34,15 @@ try:
 except ImportError as exc:  # pragma: no cover - exercised only without fastmcp
     raise ImportError("tooljigi.adapters.fastmcp requires FastMCP: pip install 'tooljigi[fastmcp]'") from exc
 
-from tooljigi.errors import ToolDenied
 from tooljigi.jigi import Jigi
+from tooljigi.model import Decision
 
 __all__ = ["JigiMiddleware"]
+
+logger = logging.getLogger("tooljigi")
+
+LOOKUP_FAILED = ""
+"""Tool name used when the server could not say which tool a request means: never a valid name, so denied."""
 
 
 def _access_token(_: MiddlewareContext[Any]) -> Any:
@@ -81,15 +87,19 @@ class JigiMiddleware(Middleware):
             message = context.message.model_copy(update={"arguments": dict(final)})
             return await call_next(context.copy(message=message))
 
+        def refuse(_: Decision) -> NoReturn:
+            raise ToolError(self._jigi.deny_message)
+
         async with self._jigi.acontext(await self._caller(context)):
-            try:
-                return await self._jigi.aexecute(name, args, run, meta={"framework": "fastmcp"})
-            except ToolDenied:
-                raise ToolError(self._jigi.deny_message) from None
+            return await self._jigi.aexecute(name, args, run, meta={"framework": "fastmcp"}, denied=refuse)
 
 
 async def _canonical_name(context: MiddlewareContext[Any]) -> str:
-    """The registered tool's name, so an alternative address cannot dodge a rule."""
+    """The registered tool's name, so an alternative address cannot dodge a rule.
+
+    If the lookup itself fails, the call is denied rather than judged by the
+    requested name: that name may be exactly the alias the lookup exists to resolve.
+    """
     requested: str = context.message.name
     fastmcp_context = context.fastmcp_context
     if fastmcp_context is None:
@@ -105,6 +115,7 @@ async def _canonical_name(context: MiddlewareContext[Any]) -> str:
             if hashed is not None:
                 tool = await server.get_tool_by_hash(*hashed)
     except Exception:
-        tool = None
+        logger.error("tooljigi: could not resolve tool %r on the server; denying", requested, exc_info=True)
+        return LOOKUP_FAILED
     name = getattr(tool, "name", None)
     return name if isinstance(name, str) else requested

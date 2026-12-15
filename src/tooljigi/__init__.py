@@ -26,7 +26,7 @@ from tooljigi.builtins import AllowList, FunctionGate, KillSwitch
 from tooljigi.config import Config, load_config, parse_config
 from tooljigi.errors import ConfigError, JigiError, ToolDenied
 from tooljigi.jigi import DEFAULT_DENY_MESSAGE, Jigi
-from tooljigi.model import CallContext, Decision, Event, Outcome, Principal, Verdict
+from tooljigi.model import CallContext, Decision, Event, Outcome, Principal, TrailEntry, Verdict
 
 logging.getLogger("tooljigi").addHandler(logging.NullHandler())
 
@@ -45,6 +45,7 @@ __all__ = [
     "Outcome",
     "Principal",
     "ToolDenied",
+    "TrailEntry",
     "Verdict",
     "__version__",
     "load_config",
