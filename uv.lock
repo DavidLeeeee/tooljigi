@@ -203,7 +203,7 @@ name = "cffi"
 version = "2.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser", marker = "implementation_name != 'PyPy'" },
+    { name = "pycparser", marker = "(python_full_version < '3.15' and implementation_name != 'PyPy') or (implementation_name != 'PyPy' and platform_python_implementation != 'PyPy')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9e/ef/008a1939e372c06329a3fce4279c02f328488f3526744906eeec3da7ad5f/cffi-2.1.1.tar.gz", hash = "sha256:dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be", size = 530807, upload-time = "2026-08-03T21:21:18.939Z" }
 wheels = [
@@ -829,8 +829,8 @@ name = "httpcore2"
 version = "2.18.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "h11" },
-    { name = "truststore" },
+    { name = "h11", marker = "python_full_version < '3.12' or python_full_version >= '3.15' or sys_platform != 'emscripten'" },
+    { name = "truststore", marker = "python_full_version < '3.12' or python_full_version >= '3.15' or sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/5b/0a/1876043c01e3b70e99f7191e7ee27d7814ce78c53bbd45192fe49b4b1f1d/httpcore2-2.18.1.tar.gz", hash = "sha256:102fedc5041ea203b7776445c5a3a41566d8225b030a4bb33cd9c7486645cd5e", size = 72736, upload-time = "2026-12-07T12:51:55.224Z" }
 wheels = [
@@ -1211,7 +1211,7 @@ name = "librt"
 version = "0.17.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "mypy-extensions" },
+    { name = "mypy-extensions", marker = "python_full_version < '3.15' or platform_python_implementation != 'PyPy'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/ed/82/9b31a8cd0fe33fde43132f43d2dab766976afc0d3d0763ea6082c4385b22/librt-0.17.0.tar.gz", hash = "sha256:fd18d1f708f78577556a7d76505048b9e3ad6ff61b8d9c91616a5a3f1e6c770b", size = 240190, upload-time = "2026-11-19T14:10:49.327Z" }
 wheels = [
@@ -2331,11 +2331,11 @@ wheels = [
 
 [[package]]
 name = "tool-budget"
-version = "0.1.0"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/40/eb/c7042a32759cd9810cb36222283e2d0c5c8c06381dbb58635560d9fa984e/tool_budget-0.1.0.tar.gz", hash = "sha256:ec1f7b89e7bb775f8375d47ac699ed2a5ce9feda2648404572d3343d3a351c4a", size = 16070, upload-time = "2026-12-14T07:33:28.176Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7e/84/4a37170fbc6f13e29fe8c87e62bbea456d17a2a3f6166e8f7399b22f0511/tool_budget-0.2.0.tar.gz", hash = "sha256:459173620d1eac62212747ad3b9f5d66aba2c766bb97d7ed741c7c2fac21d33d", size = 18446, upload-time = "2026-12-15T02:26:14.622Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/48/3e/33cffaff058f8840fc06b45e8bae85d336af084c903664820c3de080cde3/tool_budget-0.1.0-py3-none-any.whl", hash = "sha256:7c0fa1201bd75790437242106a1566241dbf021bd0dc18f3cb3ed262507140a0", size = 13405, upload-time = "2026-12-14T07:33:27.203Z" },
+    { url = "https://files.pythonhosted.org/packages/db/2d/0deb826e649450de74a4a2cdefac23ca6de6f379db62927fe2a37e852287/tool_budget-0.2.0-py3-none-any.whl", hash = "sha256:5957b96a948bb98c5fe19e5f2033768981c93e542786361cdfeb29c63fb2c03b", size = 14764, upload-time = "2026-12-15T02:26:13.454Z" },
 ]
 
 [[package]]
@@ -2358,11 +2358,11 @@ wheels = [
 
 [[package]]
 name = "tool-logger"
-version = "0.1.0"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/71/dd/b59c6b5cc00a064ea279e685a20cd6877bc6ee8e740f27e779792f0dea81/tool_logger-0.1.0.tar.gz", hash = "sha256:fe56e45a266b79933debd5a1af0c483e303237bd9901615dbf7a4d6cfad49f1a", size = 20717, upload-time = "2026-12-14T07:29:49.57Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6f/28/c888982dbc924c5bf98b8c002cb1108e478916535977a6a0b7a5f4b0d083/tool_logger-0.2.0.tar.gz", hash = "sha256:07e5432fa52941fa801fdec564a744b8154e0aa627d414b8782156760ec753f2", size = 21376, upload-time = "2026-12-15T02:26:27.837Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/53/80/dde475e21577e52a0ec3d1f35e4c829df21fe22c5b414d688bd5d3d8e1b5/tool_logger-0.1.0-py3-none-any.whl", hash = "sha256:eddef957c7c2ddbbac2869f45d62ebded9aa4db715748bb0bbd3cbfa0add97e3", size = 17876, upload-time = "2026-12-14T07:29:48.677Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/90/7431b92ac93debe2a9dcaeb377f1894121e71949ded1c55f20ef0aa03553/tool_logger-0.2.0-py3-none-any.whl", hash = "sha256:0d26158c3d84e032b38aaf1ddcc302fc988f5802bb0453a10dc5f4403dfd59a9", size = 18208, upload-time = "2026-12-15T02:26:26.661Z" },
 ]
 
 [[package]]
@@ -2473,16 +2473,16 @@ requires-dist = [
     { name = "tool-args", marker = "extra == 'all'", specifier = ">=0.1" },
     { name = "tool-args", marker = "extra == 'args'", specifier = ">=0.1" },
     { name = "tool-args", marker = "extra == 'secure'", specifier = ">=0.1" },
-    { name = "tool-budget", marker = "extra == 'all'", specifier = ">=0.1" },
-    { name = "tool-budget", marker = "extra == 'budget'", specifier = ">=0.1" },
+    { name = "tool-budget", marker = "extra == 'all'", specifier = ">=0.2" },
+    { name = "tool-budget", marker = "extra == 'budget'", specifier = ">=0.2" },
     { name = "tool-delegate", marker = "extra == 'all'", specifier = ">=0.1" },
     { name = "tool-delegate", marker = "extra == 'delegate'", specifier = ">=0.1" },
     { name = "tool-locker", marker = "extra == 'all'", specifier = ">=0.1" },
     { name = "tool-locker", marker = "extra == 'locker'", specifier = ">=0.1" },
     { name = "tool-locker", marker = "extra == 'secure'", specifier = ">=0.1" },
-    { name = "tool-logger", marker = "extra == 'all'", specifier = ">=0.1" },
-    { name = "tool-logger", marker = "extra == 'logger'", specifier = ">=0.1" },
-    { name = "tool-logger", marker = "extra == 'secure'", specifier = ">=0.1" },
+    { name = "tool-logger", marker = "extra == 'all'", specifier = ">=0.2" },
+    { name = "tool-logger", marker = "extra == 'logger'", specifier = ">=0.2" },
+    { name = "tool-logger", marker = "extra == 'secure'", specifier = ">=0.2" },
     { name = "tool-rbac", marker = "extra == 'all'", specifier = ">=1.1" },
     { name = "tool-rbac", marker = "extra == 'rbac'", specifier = ">=1.1" },
     { name = "tool-rbac", marker = "extra == 'secure'", specifier = ">=1.1" },
@@ -2508,10 +2508,10 @@ family = [
     { name = "agent-card-verify", specifier = ">=0.1" },
     { name = "tool-approve", specifier = ">=0.1" },
     { name = "tool-args", specifier = ">=0.1" },
-    { name = "tool-budget", specifier = ">=0.1" },
+    { name = "tool-budget", specifier = ">=0.2" },
     { name = "tool-delegate", specifier = ">=0.1" },
     { name = "tool-locker", specifier = ">=0.1" },
-    { name = "tool-logger", specifier = ">=0.1" },
+    { name = "tool-logger", specifier = ">=0.2" },
     { name = "tool-rbac", specifier = ">=1.1" },
 ]
 
