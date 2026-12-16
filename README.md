@@ -93,6 +93,59 @@ No tool-rbac? `[jigi]` also takes a plain `allow = [...]` / `deny = [...]` list.
 
 **Every call needs a known caller.** Outside `jigi.context(...)` a call is denied (`no_context`), and so is a caller the resolver returned as `None` (`no_principal`), whatever the gates say. An app without users says so: `Jigi(..., allow_anonymous=True)` lets the gates decide with `ctx.principal = None`.
 
+## Where tooljigi goes: three places
+
+tooljigi stays out of your tool code. You touch three places, once:
+
+```toml
+# ① tooljigi.toml — the rules
+version = 1
+
+[rbac]
+tools = ["search_docs", "delete_user"]
+
+[rbac.roles.viewer]
+allow = ["search_docs"]
+
+[rbac.roles.admin]
+allow = ["*"]
+```
+
+```python
+# ② jigi_setup.py — build the Jigi once
+from tool_rbac import RBACGate
+from tooljigi import Jigi
+
+jigi = Jigi.from_file("tooljigi.toml", gates=[RBACGate], principal=lambda user: {"id": user.id, "roles": user.roles})
+```
+
+```python
+# ③ attach it where tools run — the tools themselves stay plain
+from tooljigi.adapters.langchain import JigiMiddleware
+
+agent = create_agent(model, tools=[search_docs, delete_user], middleware=[JigiMiddleware(jigi)])
+
+with jigi.context(current_user):          # who is asking, once per request
+    agent.invoke({"messages": [("user", "delete user u1")]})   # a viewer's delete_user never runs
+```
+
+Other ways to do ③:
+
+```python
+ToolNode(tools, **tool_node_kwargs(jigi))      # LangGraph   (tooljigi.adapters.langgraph)
+mcp.add_middleware(JigiMiddleware(jigi))       # FastMCP     (tooljigi.adapters.fastmcp; the caller comes from the access token)
+
+@jigi.protect                                  # no framework: on each tool function
+def delete_user(user_id: str) -> None: ...
+```
+
+| Attach with | Where | Good | Watch out |
+| --- | --- | --- | --- |
+| A framework adapter: `JigiMiddleware(jigi)` (FastMCP, LangChain) or `tool_node_kwargs(jigi)` (LangGraph) | One line in the framework setup | Every tool the framework runs is checked, including tools you add later; tool code stays unchanged | Only calls made through the framework are checked. If your own code calls a tool function directly, that call is not |
+| `@jigi.protect` on each tool function (or `jigi.execute(...)`) | Each tool function | Works anywhere, no framework needed; also covers direct calls | A function without it is not checked: forget one and that tool is unprotected |
+
+With a framework, use its adapter. Without one, protect every tool function, and keep them in one module so a missing decorator is easy to spot. To change who may do what, edit `tooljigi.toml`.
+
 ## Configuring the gates
 
 - **Register a class, and tooljigi builds it from its section.** `gates=[RBACGate, BudgetGate]` reads `[rbac]` and `[budget]`.

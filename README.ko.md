@@ -67,6 +67,59 @@ allow = ["search_docs", "get_*"]
 
 **모든 호출에는 알려진 호출자가 필요합니다.** `jigi.context(...)` 밖에서 부른 호출(`no_context`)과, resolver가 `None`을 돌려준 호출자(`no_principal`)는 게이트와 상관없이 거부됩니다. 사용자 개념이 없는 앱은 `Jigi(..., allow_anonymous=True)`로 명시합니다. 그러면 `ctx.principal = None`으로 게이트가 판단합니다.
 
+## 어디에 붙이나: 세 곳
+
+tooljigi는 Tool 코드에 들어가지 않습니다. 세 곳만 한 번 건드립니다.
+
+```toml
+# ① tooljigi.toml — 규칙
+version = 1
+
+[rbac]
+tools = ["search_docs", "delete_user"]
+
+[rbac.roles.viewer]
+allow = ["search_docs"]
+
+[rbac.roles.admin]
+allow = ["*"]
+```
+
+```python
+# ② jigi_setup.py — Jigi를 한 번 만든다
+from tool_rbac import RBACGate
+from tooljigi import Jigi
+
+jigi = Jigi.from_file("tooljigi.toml", gates=[RBACGate], principal=lambda user: {"id": user.id, "roles": user.roles})
+```
+
+```python
+# ③ Tool이 실행되는 길목에 붙인다 — Tool 함수는 그대로
+from tooljigi.adapters.langchain import JigiMiddleware
+
+agent = create_agent(model, tools=[search_docs, delete_user], middleware=[JigiMiddleware(jigi)])
+
+with jigi.context(current_user):          # 누가 요청했는지, 요청마다 한 번
+    agent.invoke({"messages": [("user", "u1 사용자 삭제해 줘")]})   # viewer의 delete_user는 실행되지 않음
+```
+
+③을 붙이는 다른 방법:
+
+```python
+ToolNode(tools, **tool_node_kwargs(jigi))      # LangGraph   (tooljigi.adapters.langgraph)
+mcp.add_middleware(JigiMiddleware(jigi))       # FastMCP     (tooljigi.adapters.fastmcp, 호출자는 access token에서)
+
+@jigi.protect                                  # 프레임워크 없이: Tool 함수마다
+def delete_user(user_id: str) -> None: ...
+```
+
+| 붙이는 방법 | 어디에 | 장점 | 주의 |
+| --- | --- | --- | --- |
+| 프레임워크 어댑터: `JigiMiddleware(jigi)`(FastMCP, LangChain), `tool_node_kwargs(jigi)`(LangGraph) | 프레임워크 설정 한 줄 | 프레임워크가 실행하는 모든 Tool을 검사. 나중에 추가한 Tool도 자동. Tool 코드는 그대로 | 프레임워크를 거친 호출만 검사합니다. 내 코드가 Tool 함수를 직접 부르면 그 호출은 검사되지 않습니다 |
+| Tool 함수마다 `@jigi.protect` (또는 `jigi.execute(...)`) | Tool 함수마다 | 프레임워크 없이 어디서나. 직접 호출도 검사 | 붙이지 않은 함수는 검사되지 않습니다. 하나를 빠뜨리면 그 Tool은 통제 밖입니다 |
+
+프레임워크가 있으면 어댑터를 쓰세요. 없으면 모든 Tool 함수에 붙이고, Tool 함수를 한 모듈에 모아 빠뜨린 것이 눈에 띄게 하세요. 권한을 바꿀 때는 `tooljigi.toml`만 고칩니다.
+
 ## 게이트 설정 규칙
 
 - **클래스를 등록하면** tooljigi가 그 섹션으로 게이트를 만듭니다. `gates=[RBACGate, BudgetGate]`는 `[rbac]`와 `[budget]`을 읽습니다.
