@@ -3,6 +3,9 @@
 **AI 에이전트의 Tool 문지기.** 툴지기 = Tool + 문지기.
 권한·감사·비용·승인 같은 작은 게이트들을 엮어서, 에이전트의 모든 Tool 호출을 실행 직전에 통제합니다. FastMCP·LangGraph·LangChain에 어댑터 하나로 붙고, 런타임 의존성은 0개입니다.
 
+> **코드 없이 먼저 체험해 보세요: [tooljigi-playground](https://github.com/DavidLeeeee/tooljigi-playground).** AI 에이전트가 실제 툴(파일, 앱, 웹, 가짜 메일함·은행)로 내 PC에서 일하고, tooljigi가 호출마다 어떻게 판정하는지 콘솔로 보여 주는 Windows 앱입니다.
+> [설치 파일을 받고](https://github.com/DavidLeeeee/tooljigi-playground/releases/latest) **설정**에서 내 API 키(Anthropic, OpenAI, Google)를 넣은 뒤, 같은 질문을 인턴으로 한 번, 팀장으로 한 번 해 보세요. 키는 Windows 자격 증명 관리자에만 저장됩니다.
+
 ```bash
 pip install tooljigi                  # 코어: 표준 라이브러리만
 pip install "tooljigi[fastmcp]"       # + FastMCP 미들웨어

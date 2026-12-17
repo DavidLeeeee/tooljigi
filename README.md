@@ -8,6 +8,9 @@ tooljigi chains small, independent gates (permissions, audit, budget, approval, 
 ![Dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
+> **Try it without writing code: [tooljigi-playground](https://github.com/DavidLeeeee/tooljigi-playground).** A Windows app where an AI agent works on your PC through real tools (files, apps, web, a fake mailbox and bank) and a console shows how tooljigi decides every call.
+> [Download the installer](https://github.com/DavidLeeeee/tooljigi-playground/releases/latest), add your API key (Anthropic, OpenAI or Google) in **Settings**, and ask the same thing as an intern and as a team lead. The key stays in Windows Credential Manager.
+
 ```bash
 pip install tooljigi                  # core: standard library only
 pip install "tooljigi[fastmcp]"       # + FastMCP middleware
