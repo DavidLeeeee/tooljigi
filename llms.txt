@@ -6,6 +6,12 @@ Use tooljigi when an agent's tools need several controls together (who may call 
 
 Install: `pip install tooljigi`; adapter extras `[fastmcp]`, `[langgraph]`, `[langchain]`; gate extras `[rbac]`, `[logger]`, `[budget]`, `[approve]`, `[locker]`, `[args]`, `[identity]`, `[delegate]`; bundles `[secure]` (rbac, logger, locker, args) and `[all]`.
 
+How to add it (touch three places, once; tool functions stay plain and never import tooljigi):
+1. `tooljigi.toml` - the rules (one section per gate).
+2. `jigi_setup.py` - build it once: `jigi = Jigi.from_file("tooljigi.toml", gates=[RBACGate], principal=lambda user: {"id": user.id, "roles": user.roles})`.
+3. Where tools run - LangChain `create_agent(..., middleware=[..., JigiMiddleware(jigi)])` (last), LangGraph `ToolNode(tools, **tool_node_kwargs(jigi))`, FastMCP `mcp.add_middleware(JigiMiddleware(jigi))`, or without a framework `@jigi.protect` on every tool function. Then `with jigi.context(current_user):` per request.
+An adapter checks only calls made through the framework; `@jigi.protect` checks direct calls too, but a function without it is unprotected.
+
 Key API (module `tooljigi`):
 - `Jigi(gates, sinks=..., principal=fn, approver=fn, config=..., allow_anonymous=False, allow_old_gates=False)` or `Jigi.from_file("tooljigi.toml", gates=[...])`.
 - `with jigi.context(caller, session=...):` / `async with jigi.acontext(caller):` - set the caller; `principal(caller)` returns roles, a dict `{"id", "roles", "via", "attrs"}` or a `Principal`. Without a context (`no_context`) or with a `None` caller (`no_principal`) every call is denied unless `allow_anonymous=True`. `jigi.session(id)` sets only the session.
@@ -32,3 +38,4 @@ Config (`tooljigi.toml`): `version = 1`, `[jigi]` with `allow`, `deny`, `kill_sw
 
 - [README](https://github.com/DavidLeeeee/tooljigi/blob/main/README.md)
 - [Tool Call Decision Spec](https://github.com/DavidLeeeee/tooljigi/blob/main/spec/decision-spec.md)
+- [tooljigi-playground](https://github.com/DavidLeeeee/tooljigi-playground): Windows app that shows every decision live (download from Releases, add an API key in Settings)
