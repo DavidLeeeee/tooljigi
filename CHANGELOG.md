@@ -7,6 +7,23 @@ the Tool Call Decision Spec has its own version (currently 1.0).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-18
+
+### Fixed
+
+- The `[locker]`, `[secure]` and `[all]` extras now install tool-locker 1.0.1. With tool-locker 1.0.0 the
+  LangChain and LangGraph adapters could not be used together with `ToolLocker`: it could not read a
+  LangChain tool's `args_schema` (a pydantic model class) and denied every call.
+
+### Documentation
+
+- README: "Where tooljigi goes: three places" (with a comparison of adapters and `@jigi.protect`),
+  "Let your coding agent add it", and a link to [tooljigi-playground](https://github.com/DavidLeeeee/tooljigi-playground).
+  Links are absolute so they also work on PyPI.
+- Agent Skill [`add-tooljigi`](https://github.com/DavidLeeeee/tooljigi/blob/main/skills/add-tooljigi/SKILL.md)
+  for coding agents (`npx skills add DavidLeeeee/tooljigi --skill add-tooljigi`), `context7.json`, and an
+  updated `llms.txt`.
+
 ## [1.0.0] - 2026-12-15
 
 Coming from 0.x: see [MIGRATING.md](MIGRATING.md).
@@ -185,7 +202,8 @@ Fixes from a code review. Each one has a regression test; the rules are in the s
 - Adapters: FastMCP middleware, LangGraph `ToolNode` interceptors, LangChain `create_agent` middleware.
 - Tool Call Decision Spec v1 (`spec/decision-spec.md`) with machine-readable conformance cases.
 
-[Unreleased]: https://github.com/DavidLeeeee/tooljigi/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/DavidLeeeee/tooljigi/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/DavidLeeeee/tooljigi/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/DavidLeeeee/tooljigi/compare/v0.3.0...v1.0.0
 [0.3.0]: https://github.com/DavidLeeeee/tooljigi/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/DavidLeeeee/tooljigi/compare/v0.1.0...v0.2.0

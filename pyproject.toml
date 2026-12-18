@@ -51,17 +51,17 @@ rbac = ["tool-rbac>=1.1.2,<2"]
 logger = ["tool-logger>=1.0.0,<2"]
 budget = ["tool-budget>=1.0.0,<2"]
 approve = ["tool-approve>=1.0.0,<2"]
-locker = ["tool-locker>=1.0.0,<2"]
+locker = ["tool-locker>=1.0.1,<2"]
 args = ["tool-args>=1.0.0,<2"]
 identity = ["agent-card-verify>=1.0.0,<2"]
 delegate = ["tool-delegate>=1.0.0,<2"]
-secure = ["tool-rbac>=1.1.2,<2", "tool-logger>=1.0.0,<2", "tool-locker>=1.0.0,<2", "tool-args>=1.0.0,<2"]
+secure = ["tool-rbac>=1.1.2,<2", "tool-logger>=1.0.0,<2", "tool-locker>=1.0.1,<2", "tool-args>=1.0.0,<2"]
 all = [
     "tool-rbac>=1.1.2,<2",
     "tool-logger>=1.0.0,<2",
     "tool-budget>=1.0.0,<2",
     "tool-approve>=1.0.0,<2",
-    "tool-locker>=1.0.0,<2",
+    "tool-locker>=1.0.1,<2",
     "tool-args>=1.0.0,<2",
     "agent-card-verify>=1.0.0,<2",
     "tool-delegate>=1.0.0,<2",
@@ -94,7 +94,7 @@ family = [
     "tool-logger>=1.0.0,<2",
     "tool-budget>=1.0.0,<2",
     "tool-approve>=1.0.0,<2",
-    "tool-locker>=1.0.0,<2",
+    "tool-locker>=1.0.1,<2",
     "tool-args>=1.0.0,<2",
     "agent-card-verify>=1.0.0,<2",
     "tool-delegate>=1.0.0,<2",

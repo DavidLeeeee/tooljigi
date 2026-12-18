@@ -6,7 +6,7 @@ tooljigi chains small, independent gates (permissions, audit, budget, approval, 
 [![PyPI](https://img.shields.io/pypi/v/tooljigi)](https://pypi.org/project/tooljigi/)
 [![Python](https://img.shields.io/pypi/pyversions/tooljigi)](https://pypi.org/project/tooljigi/)
 ![Dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/DavidLeeeee/tooljigi/blob/main/LICENSE)
 
 > **Try it without writing code: [tooljigi-playground](https://github.com/DavidLeeeee/tooljigi-playground).** A Windows app where an AI agent works on your PC through real tools (files, apps, web, a fake mailbox and bank) and a console shows how tooljigi decides every call.
 > [Download the installer](https://github.com/DavidLeeeee/tooljigi-playground/releases/latest), add your API key (Anthropic, OpenAI or Google) in **Settings**, and ask the same thing as an intern and as a team lead. The key stays in Windows Credential Manager.
@@ -21,7 +21,7 @@ pip install "tooljigi[secure]"        # recommended set: rbac + logger + locker 
 pip install "tooljigi[all]"           # every gate of the family
 ```
 
-[한국어 README](README.ko.md)
+[한국어 README](https://github.com/DavidLeeeee/tooljigi/blob/main/README.ko.md)
 
 ## Why
 
@@ -49,7 +49,7 @@ Every gate package works **on its own** - you do not need tooljigi to use tool-r
 
 The same gates as extras: `pip install "tooljigi[rbac,logger]"`, the recommended set `tooljigi[secure]` (rbac, logger, locker, args), or `tooljigi[all]`.
 
-Every section is in one commented, tested file: [`examples/tooljigi.full.toml`](examples/tooljigi.full.toml). Each package's README has the full list of its settings. Gates do **not** import tooljigi, and tooljigi does not import them: they connect through a small public contract, the [Tool Call Decision Spec](spec/decision-spec.md).
+Every section is in one commented, tested file: [`examples/tooljigi.full.toml`](https://github.com/DavidLeeeee/tooljigi/blob/main/examples/tooljigi.full.toml). Each package's README has the full list of its settings. Gates do **not** import tooljigi, and tooljigi does not import them: they connect through a small public contract, the [Tool Call Decision Spec](https://github.com/DavidLeeeee/tooljigi/blob/main/spec/decision-spec.md).
 
 ## Quick start
 
@@ -151,7 +151,7 @@ With a framework, use its adapter. Without one, protect every tool function, and
 
 ## Let your coding agent add it
 
-tooljigi ships an [Agent Skill](skills/add-tooljigi/SKILL.md) that walks Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI and other agents through the three places above, then adds a permission test:
+tooljigi ships an [Agent Skill](https://github.com/DavidLeeeee/tooljigi/blob/main/skills/add-tooljigi/SKILL.md) that walks Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI and other agents through the three places above, then adds a permission test:
 
 ```bash
 npx skills add DavidLeeeee/tooljigi --skill add-tooljigi
@@ -189,7 +189,7 @@ and add a tool-policy-test table for the roles.
 - **Paths:** `kill_switch_file` is relative to `tooljigi.toml`; paths in gate sections (`[logger] path`, `[locker] lockfile`, `[identity] known_agents`, `[rbac] policy`) are relative to the working directory.
 - **Before the first run:** `tool-locker lock tools.json` creates the lockfile, and `agent-card-verify add NAME URL --tools "prefix_*"` pins each peer.
 - **Approval:** `ApprovalGate` answers every `ask`, including the one tool-budget raises near a limit. Without it (and without `approver=`), `ask` is denied. `ask` never grants access on its own: some gate (for example `RBACGate`) must allow the call.
-- **Versions:** tooljigi 1.0 works with tool-rbac 1.1.2+ (`RBACGate`) and the 1.0 releases of the other gate packages; the extras (`tooljigi[all]`, ...) install matching versions. A gate or sink from an older release (they have known bypasses) stops `Jigi(...)` with a `ConfigError`; `allow_old_gates=True` runs it anyway. Coming from 0.x: see [MIGRATING.md](MIGRATING.md).
+- **Versions:** tooljigi 1.0 works with tool-rbac 1.1.2+ (`RBACGate`) and the 1.0 releases of the other gate packages; the extras (`tooljigi[all]`, ...) install matching versions. A gate or sink from an older release (they have known bypasses) stops `Jigi(...)` with a `ConfigError`; `allow_old_gates=True` runs it anyway. Coming from 0.x: see [MIGRATING.md](https://github.com/DavidLeeeee/tooljigi/blob/main/MIGRATING.md).
 - **Changing the policy:** tooljigi reads `tooljigi.toml` once. To apply a change, build a new `Jigi` (or restart); it keeps no decision cache. The kill switch is read on every call. tool-locker keeps a detected change until `reload()`.
 
 ## How decisions combine
@@ -293,7 +293,7 @@ class OfficeHours:
         return None
 ```
 
-The [conformance cases](spec/conformance.json) let you verify a combiner in any language.
+The [conformance cases](https://github.com/DavidLeeeee/tooljigi/blob/main/spec/conformance.json) let you verify a combiner in any language.
 
 ## Performance
 
@@ -315,12 +315,12 @@ A model round trip takes hundreds of milliseconds, so the gates are not what you
 
 ## Security
 
-Zero runtime dependencies, no `eval`/`pickle`/dynamic imports, no network access. Releases are built in GitHub Actions and published with PyPI Trusted Publishing and attestations. Report vulnerabilities privately - see [SECURITY.md](SECURITY.md).
+Zero runtime dependencies, no `eval`/`pickle`/dynamic imports, no network access. Releases are built in GitHub Actions and published with PyPI Trusted Publishing and attestations. Report vulnerabilities privately - see [SECURITY.md](https://github.com/DavidLeeeee/tooljigi/blob/main/SECURITY.md).
 
 ## Stability
 
-From 1.0.0 this package follows [Semantic Versioning](https://semver.org/). The public API is everything exported in `__all__`, plus the `tooljigi.toml` format, the gate contract ([spec](spec/decision-spec.md)) and the adapters. Breaking changes come only in a new major version; something to be removed first warns (`DeprecationWarning`) for at least one minor release. Security fixes go to the latest minor release, and for six months to the one before it (see [SECURITY.md](SECURITY.md)). Reason codes (the part of a reason before `:` or ` (`) are part of the API; the details after them are not.
+From 1.0.0 this package follows [Semantic Versioning](https://semver.org/). The public API is everything exported in `__all__`, plus the `tooljigi.toml` format, the gate contract ([spec](https://github.com/DavidLeeeee/tooljigi/blob/main/spec/decision-spec.md)) and the adapters. Breaking changes come only in a new major version; something to be removed first warns (`DeprecationWarning`) for at least one minor release. Security fixes go to the latest minor release, and for six months to the one before it (see [SECURITY.md](https://github.com/DavidLeeeee/tooljigi/blob/main/SECURITY.md)). Reason codes (the part of a reason before `:` or ` (`) are part of the API; the details after them are not.
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](https://github.com/DavidLeeeee/tooljigi/blob/main/LICENSE)
