@@ -38,4 +38,5 @@ Config (`tooljigi.toml`): `version = 1`, `[jigi]` with `allow`, `deny`, `kill_sw
 
 - [README](https://github.com/DavidLeeeee/tooljigi/blob/main/README.md)
 - [Tool Call Decision Spec](https://github.com/DavidLeeeee/tooljigi/blob/main/spec/decision-spec.md)
+- [Agent Skill add-tooljigi](https://github.com/DavidLeeeee/tooljigi/blob/main/skills/add-tooljigi/SKILL.md): step-by-step for coding agents (`npx skills add DavidLeeeee/tooljigi --skill add-tooljigi`)
 - [tooljigi-playground](https://github.com/DavidLeeeee/tooljigi-playground): Windows app that shows every decision live (download from Releases, add an API key in Settings)

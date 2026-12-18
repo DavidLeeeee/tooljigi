@@ -27,4 +27,6 @@ Guidance for AI coding assistants working **on** or **with** tooljigi.
 - Changes to combining rules or the gate contract must update `spec/decision-spec.md` and
   `spec/conformance.json` together.
 - Before finishing: `uv run pytest` (100% coverage), `uv run ruff check src tests examples`, `uv run mypy`.
+- `skills/add-tooljigi/`, `llms.txt` and `context7.json` teach other agents the public API: when the API, config keys
+  or adapter usage change, update them in the same change.
 - Personal working notes go in `works/` (git-ignored), never in tracked files.

@@ -149,6 +149,24 @@ def delete_user(user_id: str) -> None: ...
 
 With a framework, use its adapter. Without one, protect every tool function, and keep them in one module so a missing decorator is easy to spot. To change who may do what, edit `tooljigi.toml`.
 
+## Let your coding agent add it
+
+tooljigi ships an [Agent Skill](skills/add-tooljigi/SKILL.md) that walks Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI and other agents through the three places above, then adds a permission test:
+
+```bash
+npx skills add DavidLeeeee/tooljigi --skill add-tooljigi
+```
+
+Then ask: *"Add tooljigi to this project."* No skill support? Paste this instead:
+
+```text
+Add tooljigi to this project so every tool call is checked right before it runs.
+Follow https://github.com/DavidLeeeee/tooljigi/blob/main/llms.txt: rules in tooljigi.toml (roles in tool-rbac.toml),
+one jigi_setup.py, one line where tools run, and jigi.context(user) per request.
+Take roles from our authentication, never from the model. Show me the permission table before writing it,
+and add a tool-policy-test table for the roles.
+```
+
 ## Configuring the gates
 
 - **Register a class, and tooljigi builds it from its section.** `gates=[RBACGate, BudgetGate]` reads `[rbac]` and `[budget]`.

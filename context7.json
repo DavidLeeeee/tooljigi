@@ -1,0 +1,16 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "tooljigi",
+  "description": "Zero-dependency Python library that checks every AI agent tool call right before it runs: role permissions, approval, audit log, budgets, argument rules and a kill switch, as small independent gates. Adapters for LangChain create_agent, LangGraph ToolNode and FastMCP.",
+  "excludeFolders": ["works", "dist", "benchmarks", "tests", ".github"],
+  "excludeFiles": ["CHANGELOG.md", "LICENSE", "README.ko.md", "uv.lock"],
+  "rules": [
+    "Add tooljigi in three places: tooljigi.toml for the rules, one module that builds the Jigi once, and one line where tools run. Do not add permission checks inside tool functions.",
+    "Take the caller (id and roles) from the application's own authentication, never from model output, tool arguments or a value the client can set.",
+    "Every call needs a caller: wrap each request in `with jigi.context(user):` (FastMCP reads the access token instead). Outside a context calls are denied with no_context.",
+    "In LangChain create_agent, JigiMiddleware must be the last middleware: pass the list through checked_middleware([...]).",
+    "jigi.check(), is_allowed() and filter() only decide. Enforce with a framework adapter, @jigi.protect or jigi.execute.",
+    "Each gate is its own package (tool-rbac, tool-logger, tool-budget, tool-approve, tool-locker, tool-args). Register the class, e.g. gates=[RBACGate], and add only the tooljigi.toml sections of registered gates: an unread section is a startup error.",
+    "Keep roles in tool-rbac.toml (referenced from [rbac] policy) and test them with a tool-policy-test *.policytest.toml file."
+  ]
+}

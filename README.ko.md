@@ -123,6 +123,23 @@ def delete_user(user_id: str) -> None: ...
 
 프레임워크가 있으면 어댑터를 쓰세요. 없으면 모든 Tool 함수에 붙이고, Tool 함수를 한 모듈에 모아 빠뜨린 것이 눈에 띄게 하세요. 권한을 바꿀 때는 `tooljigi.toml`만 고칩니다.
 
+## 코딩 에이전트에게 맡기기
+
+tooljigi에는 [Agent Skill](skills/add-tooljigi/SKILL.md)이 들어 있습니다. Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI 같은 에이전트가 위의 세 곳을 순서대로 붙이고, 권한 테스트까지 추가합니다.
+
+```bash
+npx skills add DavidLeeeee/tooljigi --skill add-tooljigi
+```
+
+그다음 *"이 프로젝트에 tooljigi 붙여 줘"*라고 하면 됩니다. 스킬을 못 쓰는 도구라면 아래를 붙여 넣으세요.
+
+```text
+이 프로젝트의 모든 툴 호출이 실행 직전에 검사되도록 tooljigi를 붙여 줘.
+https://github.com/DavidLeeeee/tooljigi/blob/main/llms.txt 를 따를 것: 규칙은 tooljigi.toml(역할은 tool-rbac.toml),
+jigi_setup.py 하나, 툴이 실행되는 곳에 한 줄, 요청마다 jigi.context(user).
+역할은 모델이 아니라 우리 인증에서 가져올 것. 쓰기 전에 권한표를 먼저 보여 주고, 역할별 tool-policy-test 표도 추가해 줘.
+```
+
 ## 게이트 설정 규칙
 
 - **클래스를 등록하면** tooljigi가 그 섹션으로 게이트를 만듭니다. `gates=[RBACGate, BudgetGate]`는 `[rbac]`와 `[budget]`을 읽습니다.
